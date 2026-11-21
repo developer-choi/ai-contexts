@@ -14,7 +14,7 @@ export const BLOCKED_DOMAINS = ["securities.miraeasset.com"];
 export const MAX_AGE_MS = 2 * 60 * 1000;
 // ─────────────────────────────────────────────────────────────────────────────
 
-// 검증 스크립트가 실제 기록을 건드리지 않고 돌 수 있게 환경변수로 갈아끼운다.
+// 검증 스크립트가 실제 기록을 건드리지 않고 돌 수 있게 환경변수로 교체한다.
 export function stateFilePath() {
   return process.env.CLAUDE_BROWSER_TAB_URLS_FILE || path.join(os.homedir(), ".claude", "state", "browser-tab-urls.json");
 }
