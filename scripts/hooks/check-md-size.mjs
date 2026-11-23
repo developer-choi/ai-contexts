@@ -60,7 +60,7 @@ const MAX_REPORTS = 20;
 // 검사 대상 = 프롬프트·스킬 md. 지식 글·백로그 항목은 뺀다 — 그쪽은 한 주제를 길게 쓰는 것이
 // 정상이라 같은 선을 대면 전부 걸리고, 그러면 이 검사가 통째로 무시된다.
 //
-// `local/` 아래에 산출물이 함께 사는 레포가 있어(PP `local/contexts/recruitment/applications/` =
+// 규격 폴더 안에 산출물이 함께 사는 레포가 있어(PP `recruit/applications/` =
 // 서류지원 회차가 떠온 회사 분석·공고 원문) 폴더 이름만으로는 못 가른다. 그런 자리는 설정의 `exclude`에 경로 접두사로
 // 적는다 — 어느 폴더가 산출물인지는 사람만 아는 사실이라 검사가 못 알아낸다.
 //
@@ -71,9 +71,17 @@ const MAX_REPORTS = 20;
 // 폴더·이름 규칙만 두면 규격을 그 밖으로 떼는 순간 같은 구멍이 다시 열린다 — 실측: backlog
 // `item-processing.md`, PP `routine/docs/design.md`(선을 넘은 채)가 그렇게 빠져 있었다. 가리켜지지만
 // 규격이 아닌 md(보관 글·지식 글 예시)는 `exclude`로 뺀다. 빠진 자리는 가리키는 것도 세지 않는다.
-function isRoot(rel) {
+// `roots`는 설정의 레포별 `roots`(경로 접두사)다. 규격 폴더 이름이 `local/`이 아닌 레포(KA는 CLAUDE.md가 가리켜 닿지만
+// PP `recruit/`는 가리키는 뿌리가 없다)가 그 폴더를 뿌리로 올린다.
+function isRoot(rel, roots = []) {
   const isRuleFile = rel === "CLAUDE.md" || rel.endsWith("/CLAUDE.md");
-  return isRuleFile || rel.startsWith("local/") || rel.startsWith("deploy/") || rel.startsWith("plugins/");
+  return (
+    isRuleFile ||
+    rel.startsWith("local/") ||
+    rel.startsWith("deploy/") ||
+    rel.startsWith("plugins/") ||
+    roots.some((prefix) => rel.startsWith(prefix))
+  );
 }
 
 // 잴 후보 = exclude 밖의 md 전부. 실제로 잴지는 measure가 참조를 따라가 정한다.
@@ -91,7 +99,7 @@ function measure(config) {
   // 참조는 후보 전체로 한 번만 푼다 — 범위와 닿는 곳을 다른 집합으로 따로 풀면, 파일명만 적힌
   // 참조가 한쪽에서는 유일해 이어지고 다른 쪽에서는 겹쳐 끊겨 「재는가」와 「누가 여는가」가 갈린다.
   const allParents = directParents(candidates);
-  const scoped = reachableFromRoots(candidates, allParents);
+  const scoped = reachableFromRoots(candidates, allParents, config.roots);
   const files = candidates.filter((candidate) => scoped.has(candidate.rel));
 
   // 닿는 곳은 잴 대상끼리만 센다 — 후보 전체로 세면 규격도 아닌 지식 글이 여는 곳까지 선을 낮춘다.
@@ -231,12 +239,12 @@ function ancestorsOf(files, parents) {
 }
 
 // 잴 대상 = 뿌리 자리(isRoot)의 md와, 거기서 참조를 따라 정방향으로 닿는 md 전부.
-function reachableFromRoots(candidates, parents) {
+function reachableFromRoots(candidates, parents, roots) {
   const children = new Map(candidates.map((candidate) => [candidate.rel, []]));
   for (const [child, ps] of parents) for (const p of ps) children.get(p).push(child);
 
   const scoped = new Set();
-  const stack = candidates.filter((candidate) => isRoot(candidate.rel)).map((candidate) => candidate.rel);
+  const stack = candidates.filter((candidate) => isRoot(candidate.rel, roots)).map((candidate) => candidate.rel);
   while (stack.length) {
     const n = stack.pop();
     if (scoped.has(n)) continue;
@@ -477,6 +485,7 @@ function configOf(whole, repo) {
   return {
     files: entry && typeof entry.files === "object" && entry.files ? entry.files : null,
     exclude: Array.isArray(entry?.exclude) ? entry.exclude.filter((item) => typeof item === "string") : [],
+    roots: Array.isArray(entry?.roots) ? entry.roots.filter((item) => typeof item === "string") : [],
   };
 }
 
@@ -523,6 +532,7 @@ function writeBaseline() {
   // 산출물 폴더가 검사 대상으로 되살아난다. 다른 레포의 항목도 건드리지 않는다.
   const entry = {};
   if (config.exclude.length) entry.exclude = config.exclude;
+  if (config.roots.length) entry.roots = config.roots;
   entry.files = {};
   for (const f of over) entry.files[f.rel] = f.size;
   whole.repos[repo] = entry;
@@ -590,13 +600,14 @@ function reportFile(target) {
   // 설정이 없어도 재는 데는 지장이 없다 — 제외 목록만 비는 것이라 그 사실을 함께 낸다.
   const config = readConfig(repo);
   const exclude = config?.exclude ?? [];
-  const outOfScope = `${rel} — 검사 대상 밖이다 (CLAUDE.md·local/·deploy/·plugins/ 하위 md와 그 md들이 가리키는 md만 재고, 설정의 exclude는 뺀다).`;
+  const roots = config?.roots ?? [];
+  const outOfScope = `${rel} — 검사 대상 밖이다 (CLAUDE.md·local/·deploy/·plugins/·설정의 roots 하위 md와 그 md들이 가리키는 md만 재고, 설정의 exclude는 뺀다).`;
   if (!isCandidate(rel, exclude)) {
     console.log(outOfScope);
     return;
   }
 
-  const { files, unreached, parents, ancestors, limitFor } = measure({ exclude });
+  const { files, unreached, parents, ancestors, limitFor } = measure({ exclude, roots });
   const f = files.find((file) => file.rel === rel);
   if (unreached.has(rel)) {
     console.log(outOfScope);

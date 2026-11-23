@@ -5,6 +5,7 @@
 AC에서는 `node scripts/hooks/check-md-size.mjs …`도 같다.
 
 기준선 목록(이미 선을 넘은 파일)·제외 설정은 `~/WebstormProjects/main/backlog/meta/md-size.json`에 있다.
+레포 항목의 `roots`는 `CLAUDE.md`·`local/`·`deploy/`·`plugins/` 말고 규격 폴더를 뿌리로 올릴 경로 접두사다. 아무 뿌리도 그 폴더를 가리키지 않는 레포(PP `recruit/`)가 적는다.
 
 ## 묻기 (읽기만 한다)
 

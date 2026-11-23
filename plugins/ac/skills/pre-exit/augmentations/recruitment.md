@@ -9,7 +9,7 @@
 ### 떠왔는데 안 쓴 절
 
 ```
-node ~/WebstormProjects/main/private-playground/local/contexts/recruitment/scripts/site-usage.mjs {회사명}
+node ~/WebstormProjects/main/private-playground/recruit/scripts/site-usage.mjs {회사명}
 ```
 
 목록은 이 출력에서 만든다 — 한 회차가 떠오는 원문이 많아, 떠올려 적으면 인상에 남은 몇 개만 올라온다.
@@ -68,8 +68,8 @@ node ~/WebstormProjects/main/private-playground/local/contexts/recruitment/scrip
 
 그 밖에는 아래 자리를 target으로 백로그 `projects/private-playground/dev-active/recruitment/`에 항목을 낸다.
 
-- 안 떠올 종류 → PP `local/contexts/recruitment/scripts/check-site-scope.mjs`의 `EXCLUDED`. 더하기 전에 지난 회차 덤프에 돌려 인용된 절이 걸리는지 보는 것을 항목의 테스트 계획에 적는다
-- 안 옮길 공고 절 종류 → PP `local/contexts/recruitment/application/flow/step1.md` 「옮기지 않는 것」
+- 안 떠올 종류 → PP `recruit/scripts/check-site-scope.mjs`의 `EXCLUDED`. 더하기 전에 지난 회차 덤프에 돌려 인용된 절이 걸리는지 보는 것을 항목의 테스트 계획에 적는다
+- 안 옮길 공고 절 종류 → PP `recruit/application/flow/step1.md` 「옮기지 않는 것」
 - 새로 여는 자리 → PP `recruit-company-analysis` SKILL.md 「입력 자료 수집」
 
 ## 출력

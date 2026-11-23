@@ -63,7 +63,7 @@ const SOURCE_FILE =
 
 // 종류 이름을 세션이 지어 붙이면 같은 종류가 여러 줄로 갈려 눈금이 영영 안 찬다. 문서 누계에서
 // 실제로 그렇게 깨졌다 — 진입점 이름이 35가지로 흩어져 한 문서의 횟수가 9·3·1로 나뉘었다.
-// 목록은 PP `local/contexts/recruitment/application/company-analysis-scope.md` 「네 단 사다리」 표의
+// 목록은 PP `recruit/application/company-analysis-scope.md` 「네 단 사다리」 표의
 // 4단(회사 밖 글) 줄에서 온다. 3단(고객 안내·앱 설명)은 회사가 직접 쓴 글이라 여기 없다.
 // 「법령·제도 원문」만 그 줄 밖이다 — 제도 원문은 사다리와 따로 도는 조건 자료라, 조건이 맞아 연 것은
 // 제 절(`## 제도 원문`)로 적혀 4단 라벨 대상에서 빠진다. 그래도 목록에 두는 것은 조건 밖에서
@@ -1390,7 +1390,7 @@ if (command === 'read-usage') {
 // 일(어느 종류인가)과 기계가 아는 일(인용됐는가)을 섞으면, 기계가 아는 것을 사람이 틀리게 적는다.
 //
 // `--sections` 출력 모양(`sections[].title`·`cited`)에 기대므로, PP
-// `local/contexts/recruitment/scripts/site-usage.mjs`를 고치면 여기도 함께 본다. 레포가 갈려 결속
+// `recruit/scripts/site-usage.mjs`를 고치면 여기도 함께 본다. 레포가 갈려 결속
 // 등록부에 못 묶는다 — 양쪽 주석이 서로를 가리킨다.
 if (command === 'source-usage') {
   if (rest.includes('--kinds')) {
