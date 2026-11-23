@@ -818,7 +818,7 @@ function traceReport(t) {
   const root = repoRootOf(dir);
   const home = process.env.HOME || process.env.USERPROFILE || "";
 
-  // 레포 루트 기준으로 적힌 경로(`local/contexts/…`)도 있어 루트까지 거슬러 본다.
+  // 레포 루트 기준으로 적힌 경로(`recruit/…`·`meta/conventions/…`)도 있어 루트까지 거슬러 본다.
   const bases = [];
   for (let d = dir; ; d = path.dirname(d)) {
     bases.push(d);
