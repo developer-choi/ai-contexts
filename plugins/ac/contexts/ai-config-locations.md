@@ -12,5 +12,5 @@ AI 설정(규칙·스킬·hook·settings)은 아래 원본에서 고친다. 배�
 | 전역 git 검사 훅 | AC `scripts/hooks/`, `plugins/ac/hooks/recruitment-commit-guard.mjs` | `~/.ai-contexts/` | AC에서 `npm run sync:environment` |
 | 로컬 규칙 | 각 프로젝트의 `CLAUDE.md` | 없음(Claude Code가 원본을 그대로 읽는다. Gemini 로컬 배포 없음) | 없음 |
 | 로컬 스킬 | 각 프로젝트의 `.claude/skills/` | 없음(Claude Code가 원본을 그대로 읽는다. Gemini 로컬 배포 없음) | 없음 |
-| 로컬 컨텍스트 | 각 프로젝트의 `local/contexts/` | 없음(스킬 본문이 원본을 그대로 가리킨다) | 없음 |
+| 로컬 컨텍스트 | KA는 `meta/conventions/`, 그 밖의 프로젝트는 `local/contexts/` | 없음(스킬 본문이 원본을 그대로 가리킨다) | 없음 |
 | 로컬 settings·hooks·agents | 각 프로젝트의 `.claude/settings.json`, `.claude/hooks/`, `.claude/agents/` | 없음(Claude Code가 원본을 그대로 읽는다. Gemini 로컬 배포 없음) | 없음 |
