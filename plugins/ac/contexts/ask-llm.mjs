@@ -32,7 +32,7 @@ const FAILURE_INSTRUCTION = "이 사유를 사용자에게 보이고 멈춘다. 
 // agy에는 Claude의 sonnet처럼 최신 버전을 가리키는 별칭이 없다(--model flash는 "not recognized").
 // families의 첫 값이 --model을 안 줬을 때의 기본값이다. ask-llm.md 「인자」의 모델 목록·기본값과 같은 값이다. 바꾸면 그 문서도 같이 고친다.
 const VENDORS = {
-  gemini: { families: ["Hydrogen", "Argon", "Neon"], effort: "Medium" },
+  gemini: { families: ["Hydrogen", "Neon"], effort: "Medium" },
 };
 
 const AGY_EXECUTABLE_PATH = path.join(process.env.LOCALAPPDATA ?? "", "agy", "bin", "agy.exe");
@@ -44,8 +44,8 @@ const DEFAULT_ANSWER_TIMEOUT_SECONDS = 240;
 const MAX_ANSWER_TIMEOUT_SECONDS = 580;
 // 데몬 기동에 따로 잡아 두는 몫. 답 한도에 더해 전체 한도가 된다.
 // 이 값과 request()의 응답 대기 여유(3초)를 합한 것이 ask-llm.md 「인자」의 여유 20초 안에 들어야 한다. 키우면 그 문서도 같이 고친다.
-// 기본값이면 전체 112초로 Claude Code 셸 도구(Bash·PowerShell)의 기본 타임아웃(120초)보다 짧아,
-// 도구가 프로세스를 먼저 죽여 사유 없이 끝나는 일이 없다. 기동이 길어지면 답 한도를 그만큼 줄인다.
+// 기본값이면 전체 252초로 Claude Code 셸 도구(Bash·PowerShell)의 기본 타임아웃(120초)보다 길다.
+// 그래서 ask-llm.md 「인자」는 --timeout을 안 줘도 셸 도구 timeout을 주라고 한다. 기동이 길어지면 답 한도를 그만큼 줄인다.
 const DAEMON_START_ALLOWANCE_MS = 12_000;
 // 데몬이 없을 때 띄워서 pipe가 열리기까지 기다리는 한도. 데몬의 initialize 한도(10초)보다 조금 길게 둔다.
 // 보통은 1초 안에 열린다(2026-11-15 실측: 데몬을 띄우는 첫 호출 전체 4~5초).

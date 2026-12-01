@@ -51,7 +51,7 @@ function main() {
     // 사용자 기존 설정이 보존되는지 확인하기 위해 시드 파일 작성
     fs.writeFileSync(path.join(configDir, 'hooks.json'), JSON.stringify({ 'user-custom-hook': { PreToolUse: [] } }, null, 2));
     fs.writeFileSync(path.join(configDir, 'mcp_config.json'), JSON.stringify({ mcpServers: { 'user-mcp': { command: 'echo' } } }, null, 2));
-    fs.writeFileSync(path.join(cliDir, 'settings.json'), JSON.stringify({ colorScheme: 'light', model: 'Gemini 4 Argon (Medium)' }, null, 2));
+    fs.writeFileSync(path.join(cliDir, 'settings.json'), JSON.stringify({ colorScheme: 'light', model: 'Gemini 4 Neon (Medium)' }, null, 2));
 
     const first = deployGeminiTarget(configDir, quiet);
     check(first === 4, `첫 배포 시 4개 파일 기록 (hooks.json, mcp_config.json, GEMINI.md, settings.json) (실제: ${first})`);

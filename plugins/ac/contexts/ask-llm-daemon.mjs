@@ -8,7 +8,7 @@
 // 응답: JSON 한 줄 {ok: true, text, model} 또는 {ok: false, reason}
 //
 // 함정(2026-11-15 실측):
-//   - 모델을 지정하지 않으면 Argon으로 돈다. 세션마다 session/set_model로 지정한다.
+//   - 모델을 지정하지 않으면 agy 기본 모델로 돈다(2026-11-15에는 Argon, 2026-12 agy 1.5.20에서는 Neon High). 세션마다 session/set_model로 지정한다.
 //   - ACP에는 --json-schema에 해당하는 것이 없다. 스키마는 ask-llm.mjs가 프롬프트에 붙이고 직접 검사한다.
 //   - 도구 차단은 -p와 같이 작업 폴더 .agents/hooks.json의 PreToolUse 훅으로 걸린다(run_command 거부 확인).
 //   - agy를 끈 직후 작업 폴더를 지우면 아직 잡고 있어 EPERM이 난다. 종료를 기다린 뒤 지운다.
