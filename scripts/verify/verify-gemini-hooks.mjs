@@ -5,16 +5,45 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { spawnSync } from 'node:child_process';
+
 import {
+  agyHookAdapterPath,
   buildGeminiHooksObject,
+  collectGeminiHookCommandPaths,
   deployGeminiTarget,
   findUnclassifiedGeminiHooks,
   uninstallGeminiTarget,
   verifyGeminiTarget,
 } from '../lib/gemini-deploy.mjs';
-import { removePath } from '../lib/deploy-lib.mjs';
+import { readJson, removePath, repoDir } from '../lib/deploy-lib.mjs';
 
 const quiet = () => {};
+
+// 무시되는 폴더에 둔 파일은 그 기기에만 있어서, 다른 기기에서 배포한 훅이 없는 파일을 호출한다.
+function isTracked(file) {
+  const rel = path.relative(repoDir, file);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  return spawnSync('git', ['-C', repoDir, 'ls-files', '--error-unmatch', '--', rel], { stdio: 'ignore' }).status === 0;
+}
+
+// AC 로컬 .agents/hooks.json의 command가 호출하는 .mjs. agy는 로컬 훅을 .agents/를 cwd로 실행한다.
+function localAgyHookPaths() {
+  const agentsDir = path.join(repoDir, '.agents');
+  const paths = new Set();
+  for (const group of Object.values(readJson(path.join(agentsDir, 'hooks.json')))) {
+    for (const entries of Object.values(group)) {
+      for (const entry of entries) {
+        for (const h of entry.hooks ?? []) {
+          for (const token of (h.command ?? '').split(/\s+/)) {
+            if (token.endsWith('.mjs')) paths.add(path.resolve(agentsDir, token));
+          }
+        }
+      }
+    }
+  }
+  return [...paths];
+}
 
 function main() {
   const failures = [];
@@ -41,6 +70,17 @@ function main() {
     .reduce((sum, g) => sum + g.hooks.length, 0);
   check(preCount > 0 && postCount > 0, `Gemini 전역 훅 투영 수 확인 (PreToolUse ${preCount}개, PostToolUse ${postCount}개)`);
 
+  const globalPaths = collectGeminiHookCommandPaths(buildGeminiHooksObject(repoDir));
+  check(globalPaths.includes(agyHookAdapterPath(repoDir).split(path.sep).join('/')), '전역 훅 command가 plugins/ac/hooks/agy의 어댑터를 호출함');
+  const untrackedGlobal = globalPaths.filter((p) => !isTracked(path.resolve(p)));
+  check(untrackedGlobal.length === 0, `전역 agy 훅이 호출하는 파일이 모두 git 추적 중 (미추적: ${untrackedGlobal.join(', ') || '없음'})`);
+
+  const localPaths = localAgyHookPaths();
+  const untrackedLocal = localPaths.filter((p) => !isTracked(p));
+  check(localPaths.length > 0 && untrackedLocal.length === 0,
+    `.agents/hooks.json이 호출하는 파일이 모두 git 추적 중 (${localPaths.length}개, 미추적: ${untrackedLocal.join(', ') || '없음'})`);
+  check(isTracked(path.join(repoDir, '.agents', 'hooks.json')), '.agents/hooks.json이 git 추적 중');
+
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-gemini-deploy-'));
   try {
     const configDir = path.join(tmpRoot, 'config');
@@ -53,13 +93,14 @@ function main() {
     fs.writeFileSync(path.join(configDir, 'mcp_config.json'), JSON.stringify({ mcpServers: { 'user-mcp': { command: 'echo' } } }, null, 2));
     fs.writeFileSync(path.join(cliDir, 'settings.json'), JSON.stringify({ colorScheme: 'light', model: 'Gemini 4 Neon (Medium)' }, null, 2));
 
-    const first = deployGeminiTarget(configDir, quiet);
+    // 실배포는 메인 체크아웃 경로를 쓰지만, 계약 검증은 지금 체크아웃의 파일로 한다(워크트리에서 돌려도 맞게).
+    const first = deployGeminiTarget(configDir, quiet, repoDir);
     check(first === 4, `첫 배포 시 4개 파일 기록 (hooks.json, mcp_config.json, GEMINI.md, settings.json) (실제: ${first})`);
 
-    const second = deployGeminiTarget(configDir, quiet);
+    const second = deployGeminiTarget(configDir, quiet, repoDir);
     check(second === 0, `재실행 시 변경 없음 (실제: ${second})`);
 
-    const verifyFailures = verifyGeminiTarget(configDir);
+    const verifyFailures = verifyGeminiTarget(configDir, repoDir);
     check(verifyFailures.length === 0, `verifyGeminiTarget 통과 (${verifyFailures.join(', ') || '없음'})`);
 
     uninstallGeminiTarget(configDir, quiet);

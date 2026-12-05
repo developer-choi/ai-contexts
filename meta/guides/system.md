@@ -32,7 +32,7 @@ npm run sync:system -- <target>
   - 기존 사본을 알아내 걷는 방식은 `deploy-lib.mjs`의 `deployClaudeImports`·`uninstallClaudeImports`가 정본입니다. 그 밖의 타겟 `rules/` 파일은 사용자 영역이라 건드리지 않습니다.
 - `deploy/claude-settings.json`(권한·모델·env 등)을 `settings.json`에 얕게 머지해 사용자 동적 필드를 보존합니다.
 - 기본 타겟(`~/.claude`)으로 실행하면 Antigravity(Gemini) 전역 자산(`~/.gemini/config/`·`~/.gemini/antigravity-cli/`) 4종도 함께 동기화합니다(`scripts/lib/gemini-deploy.mjs`).
-  - `hooks.json`: `plugins/ac/hooks/hooks.json`에서 Antigravity 지원 훅만 `ac-global-shell-policy` 키로 투영·머지합니다(본 체크아웃 경로 기준).
+  - `hooks.json`: `plugins/ac/hooks/hooks.json`에서 Antigravity 지원 훅만 `ac-global-shell-policy` 키로 투영·머지합니다(본 체크아웃 경로 기준). 각 훅은 `plugins/ac/hooks/agy/agy-hook-adapter.mjs`를 거쳐 실행되므로, 본 체크아웃에 그 파일이 있어야 합니다.
   - `mcp_config.json`: `deploy/gemini-mcp.json`의 `mcpServers`를 머지해 사용자 서버를 보존합니다.
   - `GEMINI.md`: `deploy/CLAUDE.md`와 `deploy/rules/*.md`를 합쳐 투영합니다.
   - `antigravity-cli/settings.json`: `deploy/gemini-settings.json`(권한 등)을 얕게 머지해 사용자 동적 필드를 보존합니다.

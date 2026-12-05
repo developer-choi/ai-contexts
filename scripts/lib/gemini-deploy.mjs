@@ -92,6 +92,26 @@ function claudeHooksSourcePath() {
   return path.join(repoDir, 'plugins', 'ac', 'hooks', 'hooks.json');
 }
 
+/** Antigravity 훅 입출력을 Claude 훅 규격으로 바꾸는 어댑터. 전역·AC 로컬 agy 훅이 모두 이 파일을 거친다. */
+function agyHookAdapterPath(acRoot = repoDir) {
+  return path.join(acRoot, 'plugins', 'ac', 'hooks', 'agy', 'agy-hook-adapter.mjs');
+}
+
+/** hooks.json 형식 객체의 command마다 따옴표로 감싼 경로를 모아 돌려준다. */
+function collectGeminiHookCommandPaths(hooksObj) {
+  const paths = new Set();
+  for (const group of Object.values(hooksObj ?? {})) {
+    for (const entries of Object.values(group ?? {})) {
+      for (const entry of entries ?? []) {
+        for (const h of entry.hooks ?? []) {
+          for (const m of (h.command ?? '').matchAll(/"([^"]+)"/g)) paths.add(m[1]);
+        }
+      }
+    }
+  }
+  return [...paths];
+}
+
 function geminiMcpSourcePath() {
   return path.join(sourceDir, 'gemini-mcp.json');
 }
@@ -107,7 +127,7 @@ function geminiSettingsSourcePath() {
 function buildGeminiHooksObject(acRoot = mainCheckoutDir()) {
   const raw = readJson(claudeHooksSourcePath());
   const hooksByEvent = raw.hooks ?? {};
-  const adapterPath = toPosixPath(path.join(acRoot, '.agents', 'agy-hook-adapter.mjs'));
+  const adapterPath = toPosixPath(agyHookAdapterPath(acRoot));
   const groupObj = {};
 
   for (const event of ['PreToolUse', 'PostToolUse']) {
@@ -278,6 +298,10 @@ function verifyGeminiTarget(geminiConfigDir = defaultGeminiConfigDir(), acRoot =
       failures.push('gemini hooks.json 내용 불일치');
     }
   }
+  // 내용이 맞아도 가리키는 파일이 이 기기에 없으면 agy 훅마다 실행이 실패한다.
+  for (const p of collectGeminiHookCommandPaths({ [GEMINI_HOOK_GROUP_KEY]: expectedHooks })) {
+    if (!fs.existsSync(p)) failures.push(`gemini hooks.json이 가리키는 파일 없음: ${p}`);
+  }
 
   const mcpFile = path.join(geminiConfigDir, 'mcp_config.json');
   const expectedServers = geminiMcpObject().mcpServers ?? {};
@@ -385,7 +409,9 @@ export {
   EXCLUDED_EVENTS,
   EXCLUDED_HOOKS,
   GEMINI_HOOK_GROUP_KEY,
+  agyHookAdapterPath,
   buildGeminiHooksObject,
+  collectGeminiHookCommandPaths,
   buildGeminiRulesContent,
   defaultGeminiCliDir,
   defaultGeminiConfigDir,

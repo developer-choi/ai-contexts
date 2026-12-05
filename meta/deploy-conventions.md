@@ -28,6 +28,8 @@ sync는 `deploy/claude-settings.json`(model·env·permissions 등)을 `~/.claude
 레포 로컬 hook·settings·에이전트는 각 레포가 `.claude/hooks/`·`.claude/settings.json`·`.claude/agents/`에 원본을 커밋하고, Claude Code가 그 자리를 그대로 읽는다.
 
 - 새 로컬 hook은 `.claude/hooks/`에 `.mjs`를 두고 `.claude/settings.json`에 등록한다. 명령은 기존 등록과 같은 꼴로 쓴다.
+- Antigravity(agy)에도 걸 AC 로컬 hook은 `.agents/hooks.json`에 등록해 커밋한다. 명령은 `node ../plugins/ac/hooks/agy/agy-hook-adapter.mjs ../.claude/hooks/<파일>.mjs` 꼴이다(agy는 로컬 hook을 `.agents/`를 cwd로 실행한다).
+  - agy hook이 호출하는 파일은 git이 추적하는 자리에 둔다. 무시되는 폴더에 두면 그 기기에서만 돌고, 다른 기기에서는 없는 파일을 호출한다. `verify:gemini-hooks`가 전역·로컬 agy hook이 호출하는 파일의 추적 여부를 검사한다.
 
 ## 레포 로컬 스킬 (`.claude/skills/` 커밋)
 

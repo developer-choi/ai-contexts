@@ -8,7 +8,9 @@
 .idea
 node_modules
 coverage
-.agents/
+# Antigravity 로컬 파일은 무시하되, AC 로컬 agy 훅 등록은 원본이라 커밋한다
+.agents/*
+!.agents/hooks.json
 AGENTS.md
 GEMINI.md
 .antigravitycli/
