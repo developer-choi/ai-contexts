@@ -64,7 +64,7 @@ function usageFail(message) {
   process.exit(1);
 }
 
-const VALUE_OPTIONS = ["--vendor", "--model", "--schema", "--timeout"];
+const VALUE_OPTIONS = ["--vendor", "--model", "--schema", "--timeout", "--session", "--close-session"];
 
 function readOption(argv, name) {
   const optionIndex = argv.indexOf(name);
@@ -128,7 +128,20 @@ const vendorName = readOption(argv, "--vendor");
 const modelArgument = readOption(argv, "--model");
 const schemaArgument = readOption(argv, "--schema");
 const timeoutArgument = readOption(argv, "--timeout");
+const sessionArgument = readOption(argv, "--session");
+const closeSessionArgument = readOption(argv, "--close-session");
 const promptSource = argv[0];
+
+// agy 세션 id는 UUID다. 다른 값(stderr 줄을 통째로 넘긴 것 등)은 데몬까지 보내지 않고 인자 오류로 돌린다.
+const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+if (sessionArgument !== undefined && sessionArgument !== "new" && !SESSION_ID_PATTERN.test(sessionArgument)) {
+  usageFail(`--session은 new나 세션 id여야 한다: ${sessionArgument}`);
+}
+if (closeSessionArgument !== undefined) {
+  if (!SESSION_ID_PATTERN.test(closeSessionArgument)) usageFail(`--close-session은 세션 id여야 한다: ${closeSessionArgument}`);
+  const extra = [sessionArgument && "--session", schemaArgument && "--schema", timeoutArgument && "--timeout", modelArgument && "--model", promptSource].filter(Boolean);
+  if (extra.length) usageFail(`--close-session은 --vendor 말고 다른 인자와 함께 주지 않는다: ${extra.join(" ")}`);
+}
 
 let answerTimeoutSeconds = DEFAULT_ANSWER_TIMEOUT_SECONDS;
 if (timeoutArgument !== undefined) {
@@ -145,16 +158,19 @@ const vendor = VENDORS[vendorName];
 if (!vendor) usageFail(`모르는 벤더: ${vendorName} (지원: ${Object.keys(VENDORS).join(", ")})`);
 const family = modelArgument ?? vendor.families[0];
 if (!vendor.families.includes(family)) usageFail(`${vendorName}에 없는 모델: ${family} (지원: ${vendor.families.join(", ")})`);
-if (!promptSource) usageFail(`보낼 내용이 없다. 파일 경로나 -(stdin)를 준다.`);
+const closingSession = closeSessionArgument !== undefined;
+if (!promptSource && !closingSession) usageFail(`보낼 내용이 없다. 파일 경로나 -(stdin)를 준다.`);
 if (argv.length > 1) usageFail(`모르는 인자: ${argv.slice(1).join(" ")}`);
 
 let prompt;
-try {
-  prompt = (promptSource === "-" ? fs.readFileSync(0, "utf8") : fs.readFileSync(promptSource, "utf8")).replace(/^﻿/, "");
-} catch (error) {
-  usageFail(`보낼 내용을 읽지 못했다: ${promptSource}\n${error.message}`);
+if (!closingSession) {
+  try {
+    prompt = (promptSource === "-" ? fs.readFileSync(0, "utf8") : fs.readFileSync(promptSource, "utf8")).replace(/^﻿/, "");
+  } catch (error) {
+    usageFail(`보낼 내용을 읽지 못했다: ${promptSource}\n${error.message}`);
+  }
+  if (!prompt.trim()) usageFail(`보낼 내용이 비어 있다.`);
 }
-if (!prompt.trim()) usageFail(`보낼 내용이 비어 있다.`);
 
 let schema;
 if (schemaArgument) {
@@ -229,8 +245,15 @@ function request(socket, payload) {
 }
 
 const socket = await connectOrStartDaemon();
+
+if (closingSession) {
+  const closed = await request(socket, { closeSession: closeSessionArgument, timeoutMs: 10_000 });
+  if (!closed.ok) fail(`세션을 닫지 못했다: ${closed.reason}`);
+  process.exit(0);
+}
+
 const answerTimeoutMs = Math.min(ANSWER_TIMEOUT_MS, TOTAL_TIMEOUT_MS - (Date.now() - startedAt));
-const response = await request(socket, { prompt: requestPrompt, family, effort: vendor.effort, timeoutMs: answerTimeoutMs });
+const response = await request(socket, { prompt: requestPrompt, family: modelArgument, defaultFamily: vendor.families[0], effort: vendor.effort, timeoutMs: answerTimeoutMs, session: sessionArgument });
 
 // 선택한 모델을 사람이 볼 수 있게 남긴다. stdout은 호출한 쪽이 답으로 읽으므로 stderr에 출력한다.
 if (response.model) console.error(`ask-llm: ${vendorName} 모델 ${response.model}`);
@@ -239,6 +262,8 @@ if (!response.ok) {
   fail(`${vendorName} 응답 실패: ${response.reason}`);
 }
 if (!response.text?.trim()) fail(`${vendorName}가 빈 답을 보냈다.`);
+// 이어 물을 때 줄 id. 호출한 쪽이 stderr에서 이 줄을 찾아 다음 호출의 --session에 넘긴다.
+if (response.sessionId) console.error(`ask-llm: session ${response.sessionId}`);
 
 if (schema) {
   // 부탁을 어기고 코드 펜스로 감싸 오는 경우만 벗긴다. 그 밖의 군더더기는 JSON 파싱에서 실패로 걸린다.

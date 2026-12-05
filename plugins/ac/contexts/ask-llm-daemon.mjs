@@ -1,17 +1,25 @@
 // ask-llm.mjs가 띄우는 상주 프로세스. 직접 실행하지 않는다.
 //
 // `agy -p`를 호출마다 띄우면 짧은 답에도 전체 9초 중 6초 넘게 기동에 든다(2026-11-15 실측).
-// 그래서 `agy acp`(ACP stdio 서버)를 한 번 띄워 두고, 요청마다 새 세션을 열어 묻고 닫는다.
+// 그래서 `agy acp`(ACP stdio 서버)를 한 번 띄워 두고, session 필드가 없는 요청은 새 세션을 열어 묻고 닫는다.
 // 세션이 매번 새것이라 앞 요청의 대화가 섞이지 않는다(비밀 단어를 다음 세션이 모르는 것을 확인).
 //
-// 요청: named pipe에 JSON 한 줄 {prompt, family, effort, timeoutMs}
-// 응답: JSON 한 줄 {ok: true, text, model} 또는 {ok: false, reason}
+// 이어 묻기(session 필드): "new"면 세션을 닫지 않고 남겨 id를 돌려주고, id면 그 세션에 이어 묻는다.
+// 이어 물을 세션 id는 SESSION_REGISTRY_PATH에 적어, 데몬이 내려갔다 다시 떠도 session/load로 되살린다.
+// 목록에 없는 id는 거절한다. agy는 session/close한 세션도 load로 되살려서(2026-12-06 실측), 닫힘은 이 목록이 정한다.
+//
+// 요청: named pipe에 JSON 한 줄 {prompt, family?, defaultFamily, effort, timeoutMs, session?} 또는 {closeSession}
+//   family는 호출한 쪽이 --model을 줬을 때만 온다. 이어 묻는 세션은 만들 때의 모델을 목록에 적어 두고 그것을 쓴다.
+// 응답: JSON 한 줄 {ok: true, text, model, sessionId?} 또는 {ok: false, reason}
 //
 // 함정(2026-11-15 실측):
 //   - 모델을 지정하지 않으면 agy 기본 모델로 돈다(2026-11-15에는 Argon, 2026-12 agy 1.5.20에서는 Neon High). 세션마다 session/set_model로 지정한다.
 //   - ACP에는 --json-schema에 해당하는 것이 없다. 스키마는 ask-llm.mjs가 프롬프트에 붙이고 직접 검사한다.
 //   - 도구 차단은 -p와 같이 작업 폴더 .agents/hooks.json의 PreToolUse 훅으로 걸린다(run_command 거부 확인).
 //   - agy를 끈 직후 작업 폴더를 지우면 아직 잡고 있어 EPERM이 난다. 종료를 기다린 뒤 지운다.
+//   - 다시 띄운 agy에서 session/load한 세션은 모델이 agy 기본 모델로 돌아간다(2026-12-06 실측). 그래서 이어 물을 때도 매번 세션 목록의 모델로 다시 지정한다.
+//   - session/load는 앞 회차 답을 session/update로 다시 흘린다. 답 조각은 load가 끝난 뒤부터 모은다.
+//   - 다른 작업 폴더로 띄운 agy에서도 load가 된다(2026-12-06 실측). 데몬마다 작업 폴더가 새것이어도 되살릴 수 있다.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -22,6 +30,10 @@ const [, , PIPE_PATH, LOG_PATH] = process.argv;
 const AGY_EXECUTABLE_PATH = path.join(process.env.LOCALAPPDATA ?? "", "agy", "bin", "agy.exe");
 // 이만큼 요청이 없으면 내려간다. 다음 호출이 다시 띄운다.
 const IDLE_EXIT_MS = 30 * 60 * 1000;
+// 이어 물을 수 있는 세션 id 목록. 데몬 해시가 바뀌어도(데몬을 고쳐도) 이어지게 데몬마다 나누지 않는다.
+const SESSION_REGISTRY_PATH = path.join(os.tmpdir(), "ask-llm-sessions.json");
+// 닫지 않고 이만큼 안 쓴 세션은 목록에서 걷는다. 핑퐁 사이에 사람이 피드백을 쓰는 시간을 넉넉히 덮는다.
+const SESSION_REGISTRY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 // 로그는 데몬이 뜰 때마다 덧붙여 쌓이므로, 1MB를 넘으면 비우고 시작한다.
 try { if (fs.statSync(LOG_PATH).size > 1024 * 1024) fs.truncateSync(LOG_PATH); } catch { /* 로그가 없으면 그대로 */ }
@@ -48,11 +60,23 @@ const agy = spawn(AGY_EXECUTABLE_PATH, ["acp"], { cwd: workDir, windowsHide: tru
 let server;
 let exiting = false;
 
-function shutdown(reason) {
+// 이어 묻기 세션의 agy 쪽 자원을 닫는다. 세션 목록에서는 지우지 않아 다음 데몬이 load로 되살린다.
+// agy가 답하지 않아도 종료가 막히지 않게 한도를 둔다.
+async function closeOpenSessionsForShutdown() {
+  if (agy.exitCode !== null || openSessions.size === 0) return;
+  const closing = [...openSessions.keys()].map((sessionId) =>
+    call("session/close", { sessionId })
+      .then(() => log(`세션을 닫았다(데몬 종료, 목록에 남겨 다시 이어 물을 수 있다): ${sessionId}`))
+      .catch((error) => log(`세션을 못 닫았다: ${sessionId} ${error.message}`)));
+  await Promise.race([Promise.all(closing), new Promise((resolve) => setTimeout(resolve, 3_000))]);
+}
+
+async function shutdown(reason) {
   if (exiting) return;
   exiting = true;
   log(`종료: ${reason}`);
   server?.close();
+  await closeOpenSessionsForShutdown();
   if (agy.exitCode === null) agy.kill();
   // agy가 exit한 뒤에도 몇 초 동안 폴더를 잡고 있어 바로 지우면 EPERM이 난다(2026-12-06 실측: 1초 재시도로는 매번 실패하고, 나중에는 지워진다).
   // 그래서 10초까지 다시 시도한다.
@@ -146,12 +170,101 @@ function pickLatestModel(availableModels, family, effort) {
   return candidates.sort((a, b) => compare(b.version, a.version))[0]?.id;
 }
 
-async function ask({ prompt, family, effort, timeoutMs }) {
-  const session = await call("session/new", { cwd: workDir, mcpServers: [] });
-  const { sessionId } = session;
+// ---- 이어 묻기 세션 ----
+// 이 데몬의 agy에 열려 있는 이어 묻기 세션. sessionId → {busy, availableModels}
+const openSessions = new Map();
+
+function readRegistry() {
+  try { return JSON.parse(fs.readFileSync(SESSION_REGISTRY_PATH, "utf8")); } catch { return {}; }
+}
+
+function writeRegistry(registry) {
+  const now = Date.now();
+  for (const [sessionId, entry] of Object.entries(registry)) {
+    if (now - entry.lastUsedAt > SESSION_REGISTRY_TTL_MS) delete registry[sessionId];
+  }
+  try { fs.writeFileSync(SESSION_REGISTRY_PATH, JSON.stringify(registry)); } catch (error) { log(`세션 목록을 못 썼다: ${error.message}`); }
+}
+
+// family는 세션을 만들 때 고른 모델 이름이다. 이어 묻는 회차는 이 값으로 모델을 다시 지정한다.
+function touchRegistry(sessionId, family) {
+  const registry = readRegistry();
+  registry[sessionId] = { lastUsedAt: Date.now(), family };
+  writeRegistry(registry);
+}
+
+function dropFromRegistry(sessionId) {
+  const registry = readRegistry();
+  delete registry[sessionId];
+  writeRegistry(registry);
+}
+
+// 이어 물을 세션을 잡는다. 같은 세션에 두 요청이 겹치지 않게, await 전에 busy를 건다.
+async function acquireSession(sessionId, requestedFamily) {
+  const entry = readRegistry()[sessionId];
+  if (!entry || Date.now() - entry.lastUsedAt > SESSION_REGISTRY_TTL_MS) {
+    return { reason: `이어 물을 세션이 없다: ${sessionId}\n닫았거나, 오래 사용하지 않아 정리됐거나, 모르는 id다.` };
+  }
+  if (requestedFamily && requestedFamily !== entry.family) {
+    return { reason: `세션 ${sessionId}는 ${entry.family}로 만들었다. 이어 물을 때 다른 모델(${requestedFamily})을 주지 않는다.` };
+  }
+  const open = openSessions.get(sessionId);
+  if (open?.busy) return { reason: `세션 ${sessionId}에 앞 요청이 아직 돌고 있다. 그 답을 받은 뒤 다시 묻는다.` };
+  if (open) {
+    open.busy = true;
+    return { availableModels: open.availableModels, family: entry.family };
+  }
+  // 데몬이 다시 떠서 이 agy에는 없는 세션이다. load로 되살린다.
+  const reserved = { busy: true, availableModels: [] };
+  openSessions.set(sessionId, reserved);
+  try {
+    const loaded = await call("session/load", { sessionId, cwd: workDir, mcpServers: [] });
+    reserved.availableModels = loaded.models?.availableModels ?? [];
+    log(`세션을 되살렸다: ${sessionId}`);
+    return { availableModels: reserved.availableModels, family: entry.family };
+  } catch (error) {
+    openSessions.delete(sessionId);
+    return { reason: `이어 물을 세션을 되살리지 못했다: ${sessionId}\n${error.message}` };
+  }
+}
+
+async function closeSession(sessionId) {
+  const open = openSessions.get(sessionId);
+  if (!readRegistry()[sessionId] && !open) return { ok: false, reason: `닫을 세션이 없다: ${sessionId}` };
+  if (open?.busy) return { ok: false, reason: `세션 ${sessionId}에 요청이 아직 돌고 있다. 그 답을 받은 뒤 닫는다.` };
+  dropFromRegistry(sessionId);
+  if (open) {
+    openSessions.delete(sessionId);
+    await call("session/close", { sessionId }).catch((error) => log(`세션을 못 닫았다: ${error.message}`));
+  }
+  log(`세션을 닫았다: ${sessionId}`);
+  return { ok: true, text: "", sessionId };
+}
+
+// session: 없으면 한 번 묻고 닫는 세션, "new"면 남겨 둘 새 세션, 그 밖이면 이어 물을 세션 id
+// family: 이어 묻는 요청은 호출한 쪽이 --model을 안 줬으면 비어 오고, 세션을 만들 때의 모델을 쓴다.
+async function ask({ prompt, family: requestedFamily, defaultFamily, effort, timeoutMs, session: sessionRequest }) {
+  const keepSession = sessionRequest !== undefined;
+  let family = requestedFamily ?? defaultFamily;
+  let sessionId;
+  let availableModels;
+  if (keepSession && sessionRequest !== "new") {
+    const acquired = await acquireSession(sessionRequest, requestedFamily);
+    if (acquired.reason) return { ok: false, reason: acquired.reason };
+    sessionId = sessionRequest;
+    availableModels = acquired.availableModels;
+    family = acquired.family;
+  } else {
+    const session = await call("session/new", { cwd: workDir, mcpServers: [] });
+    sessionId = session.sessionId;
+    availableModels = session.models?.availableModels ?? [];
+    if (keepSession) openSessions.set(sessionId, { busy: true, availableModels });
+  }
+  const isNewSession = !keepSession || sessionRequest === "new";
+  let succeeded = false;
+  let pendingTurnEnd = null;
   sessions.set(sessionId, []);
   try {
-    const availableModels = session.models?.availableModels ?? [];
     const model = pickLatestModel(availableModels, family, effort);
     // 요청받은 이름이 없으면 다른 이름(Flash 등)으로 조용히 넘어가지 않는다. 이름이 바뀌었으면 사람이 ask-llm.mjs의 VENDORS를 고친다.
     if (!model) {
@@ -161,21 +274,38 @@ async function ask({ prompt, family, effort, timeoutMs }) {
 
     let timer;
     const timedOut = new Promise((resolve) => { timer = setTimeout(() => resolve("timeout"), timeoutMs); });
+    const prompting = call("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }] });
     let outcome;
     try {
-      outcome = await Promise.race([call("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }] }), timedOut]);
+      outcome = await Promise.race([prompting, timedOut]);
     } finally {
       clearTimeout(timer);
     }
     if (outcome === "timeout") {
       send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId } });
+      // 취소한 턴이 agy에서 끝나기 전에 다음 회차가 같은 세션에 들어가지 않게, 끝날 때까지 세션을 잡아 둔다.
+      pendingTurnEnd = prompting.catch(() => {});
       return { ok: false, reason: "timeout", model };
     }
+    if (outcome.usage) log(`사용량 ${sessionId}: ${JSON.stringify(outcome.usage)}`);
     if (outcome.stopReason !== "end_turn") return { ok: false, reason: `답이 정상 종료가 아니다 (stopReason: ${outcome.stopReason})`, model };
-    return { ok: true, text: sessions.get(sessionId).join(""), model };
+    // 빈 답도 실패로 돌려, 새로 연 세션이 id 없이 목록에만 남지 않게 한다.
+    if (!sessions.get(sessionId).join("").trim()) return { ok: false, reason: "빈 답을 보냈다", model };
+    succeeded = true;
+    return { ok: true, text: sessions.get(sessionId).join(""), model, ...(keepSession && { sessionId }) };
   } finally {
     sessions.delete(sessionId);
-    call("session/close", { sessionId }).catch((error) => log(`세션을 못 닫았다: ${error.message}`));
+    // 새로 연 세션은 첫 답을 못 받으면 남기지 않는다. 호출한 쪽은 그 id를 받지 못했다.
+    // 이어 묻던 세션은 한 회차가 실패해도 남겨, 같은 id로 다시 물을 수 있게 한다.
+    if (keepSession && (succeeded || !isNewSession)) {
+      touchRegistry(sessionId, family);
+      const release = () => { const open = openSessions.get(sessionId); if (open) open.busy = false; };
+      if (pendingTurnEnd) pendingTurnEnd.then(release);
+      else release();
+    } else {
+      openSessions.delete(sessionId);
+      call("session/close", { sessionId }).catch((error) => log(`세션을 못 닫았다: ${error.message}`));
+    }
   }
 }
 
@@ -229,7 +359,10 @@ function startServer() {
       let request;
       try { request = JSON.parse(requestBuffer.slice(0, newline)); } catch { return reply({ ok: false, reason: "요청을 읽지 못했다" }); }
       try {
-        reply(await ask(request));
+        const response = await (request.closeSession ? closeSession(request.closeSession) : ask(request));
+        // 호출한 쪽이 먼저 끊겨(한도 초과 등) 새 세션 id를 받지 못했으면, 아무도 이어 묻지 못하는 세션이라 닫는다.
+        if (answered && request.session === "new" && response.sessionId) await closeSession(response.sessionId);
+        reply(response);
       } catch (error) {
         log(`요청 실패: ${error.message}`);
         reply({ ok: false, reason: error.message });
