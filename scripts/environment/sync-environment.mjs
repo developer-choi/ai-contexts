@@ -42,6 +42,9 @@ const cmdAutorunSrc = path.join(
   'autorun.cmd',
 );
 
+const cmsCommandFile = path.join(home, '.local', 'bin', 'cms.cmd');
+const cmsCommandSrc = path.join(path.dirname(fileURLToPath(import.meta.url)), 'cms.cmd');
+
 const powershellProfileBlock = `
 $utf8NoBom = New-Object System.Text.UTF8Encoding $false
 [Console]::InputEncoding = $utf8NoBom
@@ -73,6 +76,9 @@ function main() {
 
     console.log('--- cmd autorun ---');
     syncCmdAutorun(state);
+
+    console.log('--- cms command ---');
+    syncCmsCommand();
 
     console.log('--- git 설정 훅 등록 ---');
     syncRepoHookWiring();
@@ -278,6 +284,17 @@ function syncCmdAutorun(state) {
     console.warn(`AutoRun is already set to: ${current}`);
     console.warn(`Skipping registration of ${desired}`);
   }
+}
+
+// PATH는 고치지 않는다. `~/.local/bin`을 PATH에 넣는 것은 기기 사용자의 몫이다.
+function syncCmsCommand() {
+  if (process.platform !== 'win32') {
+    console.log('Skipping cms command setup because this is not Windows.');
+    return;
+  }
+
+  const status = writeWholeFile(cmsCommandFile, fs.readFileSync(cmsCommandSrc, 'utf8'));
+  console.log({ created: `Created ${cmsCommandFile}`, updated: `Updated ${cmsCommandFile}`, unchanged: `Already up to date: ${cmsCommandFile}` }[status]);
 }
 
 function findPowerShell7Command() {

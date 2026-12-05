@@ -29,6 +29,9 @@ const cmdAutorunSrc = path.join(
   'autorun.cmd',
 );
 
+const cmsCommandFile = path.join(home, '.local', 'bin', 'cms.cmd');
+const cmsCommandSrc = path.join(path.dirname(fileURLToPath(import.meta.url)), 'cms.cmd');
+
 function main() {
   const state = readState();
 
@@ -40,6 +43,9 @@ function main() {
 
   console.log('--- cmd autorun ---');
   unsyncCmdAutorun(state);
+
+  console.log('--- cms command ---');
+  unsyncCmsCommand();
 
   for (const hook of PRECOMMIT_HOOKS) {
     console.log(`--- ${hook.label} ---`);
@@ -109,6 +115,20 @@ function unsyncCmdAutorun(state) {
     removed: `Removed ${cmdAutorunFile}`,
     modified: `Modified outside ai-contexts; leaving ${cmdAutorunFile}`,
     absent: `Already absent: ${cmdAutorunFile}`,
+  }[status]);
+}
+
+function unsyncCmsCommand() {
+  if (process.platform !== 'win32') {
+    console.log('Skipping cms command removal because this is not Windows.');
+    return;
+  }
+
+  const status = removeIfIdentical(cmsCommandFile, fs.readFileSync(cmsCommandSrc, 'utf8'));
+  console.log({
+    removed: `Removed ${cmsCommandFile}`,
+    modified: `Modified outside ai-contexts; leaving ${cmsCommandFile}`,
+    absent: `Already absent: ${cmsCommandFile}`,
   }[status]);
 }
 
