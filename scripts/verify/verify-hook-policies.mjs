@@ -1260,8 +1260,9 @@ async function withFreeRepoFixture(fn) {
         await runGit(['add', 'b.txt'], dir);
         await runGit([...COMMIT_AS, 'commit', '-q', '-m', 'tidy-probe', 'b.txt'], dir);
         await runGit(['checkout', '-q', 'main'], dir);
-        // 프롬프트 md를 더하는 브랜치(prompt-review 줄 요구)와, 그 md가 낱말 검사에 걸리는 브랜치(경고 정리 줄 요구).
-        for (const [branch, body] of [['docs-clean', '# 문서\n\n깨끗한 문장이다.\n'], ['docs-warn', '# 문서\n\n대시 — 가 걸린다.\n']]) {
+        // 프롬프트 md를 더하는 브랜치(요구 줄 없음)와, 그 md가 낱말 검사에 걸리는 브랜치(경고 정리 줄 요구).
+        // docs-warn-synced는 같은 경고를 담았지만 이미 origin/main에 들어간 커밋이다(다른 기기에서 머지·푸시한 경우).
+        for (const [branch, body] of [['docs-clean', '# 문서\n\n깨끗한 문장이다.\n'], ['docs-warn', '# 문서\n\n대시 — 가 걸린다.\n'], ['docs-warn-synced', '# 문서\n\n대시 — 가 걸린다.\n']]) {
           await runGit(['checkout', '-q', '-b', branch, 'main'], dir);
           fs.mkdirSync(path.join(dir, 'plugins', 'ac', 'contexts'), { recursive: true });
           fs.writeFileSync(path.join(dir, 'plugins', 'ac', 'contexts', 'probe.md'), body);
@@ -1269,6 +1270,7 @@ async function withFreeRepoFixture(fn) {
           await runGit([...COMMIT_AS, 'commit', '-q', '-m', `${branch}-probe`, 'plugins/ac/contexts/probe.md'], dir);
           await runGit(['checkout', '-q', 'main'], dir);
         }
+        await runGit(['update-ref', 'refs/remotes/origin/main', 'docs-warn-synced'], dir);
       }
       made[name] = dir.replace(/\\/g, '/');
     }));
@@ -1515,35 +1517,35 @@ const freeRepoCases = (repos) => {
     '요약이 넉넉해도 「커밋 정리:」 줄이 없으면 커밋 목록과 함께 돌려보낸다',
     { description: '무엇: feature\n왜: 시험\n확인: 통과\n되돌리기: revert', reasonIncludes: ['커밋 정리:', 'tidy-probe'] },
   ],
-  // 프롬프트 md가 들어가는 머지는 「prompt-review:」 줄을, 경고형 검사에 걸리는 파일이 들어가는 머지는
-  // 「경고 정리:」 줄을 요구한다. md가 없는 feature 머지는 위 케이스처럼 두 줄 없이 승인 창이 뜬다.
-  [
-    'check-git-merge-policy.mjs',
-    `git -C ${gated} merge docs-clean`,
-    'deny',
-    '프롬프트 md가 들어가는 머지는 「prompt-review:」 줄이 없으면 그 md 목록과 함께 돌려보낸다',
-    { reasonIncludes: ['prompt-review:', 'plugins/ac/contexts/probe.md'] },
-  ],
+  // 경고형 검사에 걸리는 파일이 들어가는 머지는 「경고 정리:」 줄을 요구한다. 프롬프트 md가 들어가도
+  // 리뷰 줄은 요구하지 않는다(리뷰는 md를 고친 직후에 하고, 머지는 사용자가 승인 창에서 본다).
   [
     'check-git-merge-policy.mjs',
     `git -C ${gated} merge docs-clean`,
     'ask',
-    '「prompt-review:」 줄이 있고 경고가 없으면 승인 창',
-    { description: `${MERGE_SUMMARY}\nprompt-review: probe.md 새 지적 0건` },
+    '프롬프트 md가 들어가도 경고가 없으면 리뷰 줄 없이 승인 창',
+    { description: MERGE_SUMMARY },
   ],
   [
     'check-git-merge-policy.mjs',
     `git -C ${gated} merge docs-warn`,
     'deny',
     '경고형 검사에 걸리는 파일이 들어가면 「경고 정리:」 줄이 없을 때 걸린 내용과 함께 돌려보낸다',
-    { description: `${MERGE_SUMMARY}\nprompt-review: probe.md 새 지적 0건`, reasonIncludes: ['경고 정리:', 'check-wording.mjs', 'probe.md'] },
+    { description: MERGE_SUMMARY, reasonIncludes: ['경고 정리:', 'check-wording.mjs', 'probe.md'] },
   ],
   [
     'check-git-merge-policy.mjs',
     `git -C ${gated} merge docs-warn`,
     'ask',
     '「경고 정리:」 줄이 있으면 승인 창',
-    { description: `${MERGE_SUMMARY}\nprompt-review: probe.md 새 지적 0건\n경고 정리: 대시는 별도 커밋으로 고침` },
+    { description: `${MERGE_SUMMARY}\n경고 정리: 대시는 별도 커밋으로 고침` },
+  ],
+  [
+    'check-git-merge-policy.mjs',
+    `git -C ${gated} merge docs-warn-synced`,
+    'ask',
+    '같은 경고라도 이미 origin/main에 들어간 커밋을 따라가는 머지는 「경고 정리:」 줄 없이 승인 창',
+    { description: MERGE_SUMMARY },
   ],
   [
     'check-git-merge-policy.mjs',

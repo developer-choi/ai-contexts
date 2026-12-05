@@ -64,21 +64,9 @@ const lacksSummary = (payload) => {
 // 머지로 들어갈 커밋을 정리했다는 줄(hook-utils의 lacksTidyLine)도 요구한다. 작업 중 쌓인
 // 「앞 커밋 문구를 고치는 커밋」이 그대로 보호 브랜치에 들어갈 뻔한 적이 있다(2026-09-30 AC, 승인 창에서 사용자가 거절).
 
-// 프롬프트·문서 md가 들어가는 머지는 prompt-review를 거쳤다는 줄을 요구한다. 절차(run-backlog 실행 모드의
-// 점검 단계)가 정해 둔 리뷰를 건너뛰고 머지한 적이 있다(2026-11-13 AC 048787da, 사용자가 롤백).
-// 리뷰를 실제로 했는지는 훅이 판정하지 못한다 — 막는 것은 결과를 적지 않고 머지하는 것까지다.
-const REVIEW_LINE = /^\s*prompt-review:/m;
-const REVIEW_REQUEST = (docs) =>
-  "머지로 들어갈 변경에 프롬프트·문서 md가 있습니다. 머지 전에 이 md들을 /prompt-review로 리뷰하고 새 지적이 0건이 될 때까지 반영한 뒤, " +
-  "description에 `prompt-review:`로 시작하는 줄로 리뷰한 md와 결과를 적어 같은 명령을 다시 내세요. " +
-  "넣지 않은 지적이 있으면 지적마다 근거를 적습니다. 판단이 어려운 것만 사용자에게 가져가고, 사실 오류는 묻지 않고 고칩니다.\n" +
-  [...new Set(docs)].map((doc) => `  ${doc}`).join("\n");
-// 레포를 가리지 않고 프롬프트·문서로 보는 md. 스크립트 짝 md도 사용법 문서라 넣는다.
-const PROMPT_DOC_DIRS = /^(deploy|plugins|local|meta\/guides)\/|\/(skills|rules|contexts|scripts)\//;
-const PROMPT_DOC_NAMES = /(^|\/)(CLAUDE|AGENTS|GEMINI|SKILL)\.md$/i;
-function isPromptDoc(file) {
-  return file.endsWith(".md") && (PROMPT_DOC_DIRS.test(file) || PROMPT_DOC_NAMES.test(file) || /^scripts\//.test(file));
-}
+// prompt-review 결과 줄은 요구하지 않는다. 리뷰는 md를 고친 직후 하는 것이라(global.md) 머지 시점에는 끝나 있어야 하고,
+// 머지는 승인 창에서 사용자가 다시 본다. 머지 때 다시 요구하자, 다른 기기에서 이미 머지된 커밋을 따라갈 때도
+// 그 커밋과 무관한 기존 문장까지 리뷰하게 만들었다(2026-12-06 AC f2600ef6).
 
 // 커밋 때 경고만 하는 전역 훅(scripts/environment/precommit-hooks.mjs)은 걸려도 커밋이 그대로 들어가,
 // 경고를 안 고친 채 머지된다. 머지로 들어갈 파일에 같은 검사를 다시 돌려, 걸린 것이 있으면 별도 커밋으로
@@ -172,9 +160,8 @@ for (const sub of ["merge", "pull", "rebase", "cherry-pick"]) {
 if (merges.length > 0 && !payload.agent_id && lacksSummary(payload)) deny(MERGE_NEEDS_SUMMARY);
 if (merges.length > 0 && !payload.agent_id && lacksTidyLine(payload)) deny(tidyRequest("머지", merges.map(incomingCommits)));
 if (merges.length > 0 && !payload.agent_id) {
-  const changed = merges.map((merge) => ({ merge, files: incomingFiles(merge) }));
-  const promptDocs = changed.flatMap(({ files }) => files.filter(isPromptDoc));
-  if (promptDocs.length > 0 && !descriptionHas(payload, REVIEW_LINE)) deny(REVIEW_REQUEST(promptDocs));
+  // 이미 origin에 들어간 커밋을 따라가기만 하는 머지는 결정이 끝난 것이라 경고를 다시 묻지 않는다.
+  const changed = merges.filter((merge) => !alreadyInOrigin(merge)).map((merge) => ({ merge, files: incomingFiles(merge) }));
   const warnings = changed.flatMap(({ merge, files }) => warningsAt(merge, files));
   if (warnings.length > 0 && !descriptionHas(payload, WARNING_LINE)) deny(WARNING_REQUEST(warnings));
 }
@@ -199,6 +186,13 @@ function incomingCommits({ repo, branch, source, gitOpts }) {
 function descriptionHas(payload, line) {
   const description = payload.tool_input?.description;
   return line.test(typeof description === "string" ? description : "");
+}
+
+// 들어갈 브랜치 끝이 이미 origin의 같은 보호 브랜치에 있는가(다른 기기에서 머지·푸시한 커밋을 따라가는 경우).
+// 못 읽으면 false — 경고 검사를 그대로 돌린다.
+function alreadyInOrigin({ branch, source, gitOpts }) {
+  if (source === "upstream" || source.includes(",")) return false;
+  return spawnSync("git", ["merge-base", "--is-ancestor", source, `origin/${branch}`], { ...gitOpts, stdio: "ignore" }).status === 0;
 }
 
 // 머지로 들어갈 브랜치가 보호 브랜치와 갈라진 뒤 더하거나 바꾼 파일. 못 읽으면 빈 목록이다 — 이 검사는
