@@ -31,22 +31,22 @@ const FAILURE_INSTRUCTION = "이 사유를 사용자에게 보이고 멈춘다. 
 
 // 모델은 버전 없이 이름과 effort만 적고, 데몬이 요청마다 agy 모델 목록에서 그 이름의 가장 높은 버전을 선택한다.
 // agy에는 Claude의 sonnet처럼 최신 버전을 가리키는 별칭이 없다(--model flash는 "not recognized").
-// families의 첫 값이 --model을 안 줬을 때의 기본값이다. ask-llm.md 「인자」의 모델 목록·기본값과 같은 값이다. 바꾸면 그 문서도 같이 고친다.
+// families의 첫 값이 --model을 안 줬을 때의 기본값이다. [인자](ask-llm.md#인자)의 모델 목록·기본값과 같은 값이다. 바꾸면 그 문서도 같이 고친다.
 const VENDORS = {
   gemini: { families: ["Hydrogen", "Neon"], effort: "Medium" },
 };
 
 const AGY_EXECUTABLE_PATH = path.join(process.env.LOCALAPPDATA ?? "", "agy", "bin", "agy.exe");
 
-// --timeout을 안 줬을 때 답을 기다리는 한도(초). ask-llm.md 「인자」의 기본값과 같은 값이다. 바꾸면 그 문서도 같이 고친다.
+// --timeout을 안 줬을 때 답을 기다리는 한도(초). [인자](ask-llm.md#인자)의 기본값과 같은 값이다. 바꾸면 그 문서도 같이 고친다.
 const DEFAULT_ANSWER_TIMEOUT_SECONDS = 240;
-// --timeout 상한(초). 셸 도구 timeout 최대 600초에서 ask-llm.md 「인자」가 더하라는 여유 20초를 뺐다. 그 여유를 바꾸면 이 값도 같이 고친다.
+// --timeout 상한(초). 셸 도구 timeout 최대 600초에서 [인자](ask-llm.md#인자)가 더하라는 여유 20초를 뺐다. 그 여유를 바꾸면 이 값도 같이 고친다.
 // 이보다 크면 도구가 먼저 끊어 실패 사유 없이 끝나므로 받지 않는다.
 const MAX_ANSWER_TIMEOUT_SECONDS = 580;
 // 데몬 기동에 따로 잡아 두는 몫. 답 한도에 더해 전체 한도가 된다.
-// 이 값과 request()의 응답 대기 여유(3초)를 합한 것이 ask-llm.md 「인자」의 여유 20초 안에 들어야 한다. 키우면 그 문서도 같이 고친다.
+// 이 값과 request()의 응답 대기 여유(3초)를 합한 것이 [인자](ask-llm.md#인자)의 여유 20초 안에 들어야 한다. 키우면 그 문서도 같이 고친다.
 // 기본값이면 전체 252초로 Claude Code 셸 도구(Bash·PowerShell)의 기본 타임아웃(120초)보다 길다.
-// 그래서 ask-llm.md 「인자」는 --timeout을 안 줘도 셸 도구 timeout을 주라고 한다. 기동이 길어지면 답 한도를 그만큼 줄인다.
+// 그래서 [인자](ask-llm.md#인자)는 --timeout을 안 줘도 셸 도구 timeout을 주라고 한다. 기동이 길어지면 답 한도를 그만큼 줄인다.
 const DAEMON_START_ALLOWANCE_MS = 12_000;
 // 데몬이 없을 때 띄워서 pipe가 열리기까지 기다리는 한도. 데몬의 initialize 한도(10초)보다 조금 길게 둔다.
 // 보통은 1초 안에 열린다(2026-11-15 실측: 데몬을 띄우는 첫 호출 전체 4~5초).
@@ -142,7 +142,7 @@ const toolsArgument = readOption(argv, "--tools");
 const readPathArguments = readRepeatedOption(argv, "--read-path");
 const promptSource = argv[0];
 
-// 범위 이름은 ask-llm.md 「도구 범위」와 ask-llm-tool-gate.mjs의 판정과 같다. 범위를 더하면 둘도 같이 고친다.
+// 범위 이름은 [도구 범위](ask-llm.md#도구-범위)와 ask-llm-tool-gate.mjs의 판정과 같다. 범위를 더하면 둘도 같이 고친다.
 const TOOL_SCOPES = ["none", "read", "web"];
 const toolScope = toolsArgument ?? "none";
 if (!TOOL_SCOPES.includes(toolScope)) usageFail(`--tools는 ${TOOL_SCOPES.join("·")} 중 하나여야 한다: ${toolsArgument}`);
@@ -150,7 +150,7 @@ if (toolScope === "read" && readPathArguments.length === 0) usageFail(`--tools r
 if (toolScope !== "read" && readPathArguments.length > 0) usageFail(`--read-path는 --tools read와 함께만 준다.`);
 const readPaths = readPathArguments.map((readPath) => path.resolve(readPath));
 // 넓게 열면 비밀값이 든 파일(.env·~/.ssh 등)까지 읽힌다. 따라갈 문서가 든 폴더만 받도록, 흔히 넓게 주는 꼴을 거절한다.
-// 모든 넓은 경로를 잡지는 못한다. ask-llm.md 「인자」가 나머지는 호출하는 쪽이 판단한다고 적는다.
+// 모든 넓은 경로를 잡지는 못한다. [인자](ask-llm.md#인자)가 나머지는 호출하는 쪽이 판단한다고 적는다.
 const homeDirectory = path.resolve(os.homedir());
 const comparablePath = (value) => (process.platform === "win32" ? value.toLowerCase() : value);
 const isInsideOrSame = (inner, outer) => {

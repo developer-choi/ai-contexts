@@ -5,7 +5,7 @@
 // 훅이 허용해도 agy는 run_command마다 session/request_permission을 따로 보낸다(2026-12-06 실측). 데몬이 같은 판정(decideToolCall)으로 답한다.
 // 정책 파일이 없으면(범위 none이거나 요청이 끝난 뒤) 모든 도구를 막는다.
 //
-// 범위(ask-llm.md 「도구 범위」):
+// 범위([도구 범위](ask-llm.md#도구-범위)):
 //   - read: read_file만, 호출한 쪽이 준 경로 안의 파일만 통과시킨다. agy에는 폴더 목록 도구가 없다(2026-12-06 실측).
 //   - web: search_web과, ask-llm-fetch-page.mjs를 실행하는 run_command 한 꼴만 통과시킨다.
 //     agy에는 페이지를 받아 오는 도구가 없고 search_web은 검색 요약만 준다(2026-12-06 실측). 원문 인용을 받으려면 페이지를 받아야 한다.
