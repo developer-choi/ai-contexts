@@ -2,7 +2,7 @@
 
 `node <이 폴더>/build-review-request.mjs --reviewer <리뷰어> --out <쓸 파일> [--findings <지적 파일>] [--ask <요청 파일>] <리뷰 대상 경로>`
 
-prompt-review 리뷰어 하나에게 다른 회사 모델(`ask-llm`)로 보낼 내용을 파일 하나로 묶는다. 받는 모델은 파일을 못 읽으므로 필요한 전문을 모두 넣는다.
+prompt-review 리뷰어 하나에게 다른 회사 모델(`ask-llm`)로 보낼 내용을 파일 하나로 묶는다. 도구를 열지 않고 보내므로 필요한 전문을 모두 넣는다.
 
 ## 인자
 

@@ -11,8 +11,9 @@
 // agy 함정(실측):
 //   - agy는 PATH에 안 잡힌다. 설치 위치 %LOCALAPPDATA%\agy\bin\agy.exe를 직접 실행한다.
 //   - 받는 모델이 도구를 사용하면 보낸 내용(웹 문서 원문 등)에 섞인 지시대로 명령을 실행하거나
-//     파일을 쓴다. 사용자 settings.json이 command(*)·write_file(*)을 허용하고 있다.
-//     --settings의 permissions.deny는 search_web을 못 막아서, 작업 폴더의 .agents/hooks.json에 도구를 거부하는 훅을 둔다.
+//     파일을 쓴다. 사용자 settings.json이 write_file(*)을 허용하고 있다.
+//     --settings의 permissions.deny는 search_web을 못 막아서, 작업 폴더의 .agents/hooks.json에 도구를 판정하는 훅을 둔다.
+//     --tools로 연 범위만 그 훅(ask-llm-tool-gate.mjs)이 통과시킨다. 쓰기·명령은 어느 범위에서도 막는다.
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -64,7 +65,7 @@ function usageFail(message) {
   process.exit(1);
 }
 
-const VALUE_OPTIONS = ["--vendor", "--model", "--schema", "--timeout", "--session", "--close-session"];
+const VALUE_OPTIONS = ["--vendor", "--model", "--schema", "--timeout", "--session", "--close-session", "--tools", "--read-path"];
 
 function readOption(argv, name) {
   const optionIndex = argv.indexOf(name);
@@ -73,6 +74,13 @@ function readOption(argv, name) {
   if (value === undefined || value.startsWith("--")) usageFail(`${name} 뒤에 값이 없다.`);
   argv.splice(optionIndex, 2);
   return value;
+}
+
+// 여러 번 줄 수 있는 옵션(--read-path)의 값을 모두 꺼낸다.
+function readRepeatedOption(argv, name) {
+  const values = [];
+  for (let value = readOption(argv, name); value !== undefined; value = readOption(argv, name)) values.push(value);
+  return values;
 }
 
 function typeOf(value) {
@@ -130,7 +138,39 @@ const schemaArgument = readOption(argv, "--schema");
 const timeoutArgument = readOption(argv, "--timeout");
 const sessionArgument = readOption(argv, "--session");
 const closeSessionArgument = readOption(argv, "--close-session");
+const toolsArgument = readOption(argv, "--tools");
+const readPathArguments = readRepeatedOption(argv, "--read-path");
 const promptSource = argv[0];
+
+// 범위 이름은 ask-llm.md 「도구 범위」와 ask-llm-tool-gate.mjs의 판정과 같다. 범위를 더하면 둘도 같이 고친다.
+const TOOL_SCOPES = ["none", "read", "web"];
+const toolScope = toolsArgument ?? "none";
+if (!TOOL_SCOPES.includes(toolScope)) usageFail(`--tools는 ${TOOL_SCOPES.join("·")} 중 하나여야 한다: ${toolsArgument}`);
+if (toolScope === "read" && readPathArguments.length === 0) usageFail(`--tools read에는 읽어도 되는 경로를 --read-path로 하나 이상 준다.`);
+if (toolScope !== "read" && readPathArguments.length > 0) usageFail(`--read-path는 --tools read와 함께만 준다.`);
+const readPaths = readPathArguments.map((readPath) => path.resolve(readPath));
+// 넓게 열면 비밀값이 든 파일(.env·~/.ssh 등)까지 읽힌다. 따라갈 문서가 든 폴더만 받도록, 흔히 넓게 주는 꼴을 거절한다.
+// 모든 넓은 경로를 잡지는 못한다. ask-llm.md 「인자」가 나머지는 호출하는 쪽이 판단한다고 적는다.
+const homeDirectory = path.resolve(os.homedir());
+const comparablePath = (value) => (process.platform === "win32" ? value.toLowerCase() : value);
+const isInsideOrSame = (inner, outer) => {
+  const relative = path.relative(comparablePath(outer), comparablePath(inner));
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+};
+function tooBroadReason(readPath) {
+  if (readPath === path.parse(readPath).root) return "드라이브 루트다";
+  if (isInsideOrSame(homeDirectory, readPath)) return "홈 폴더이거나 홈을 품는다";
+  const relativeToHome = path.relative(comparablePath(homeDirectory), comparablePath(readPath));
+  if (isInsideOrSame(readPath, homeDirectory) && relativeToHome.split(path.sep)[0].startsWith(".")) return "홈 아래 점 폴더(설정·비밀값 폴더) 안이다";
+  if (fs.existsSync(path.join(readPath, ".git"))) return "레포 루트다";
+  if (fs.statSync(readPath).isDirectory() && fs.readdirSync(readPath).some((child) => fs.existsSync(path.join(readPath, child, ".git")))) return "바로 아래에 레포가 있는 폴더다";
+  return null;
+}
+for (const readPath of readPaths) {
+  if (!fs.existsSync(readPath)) usageFail(`--read-path가 없다: ${readPath}`);
+  const reason = tooBroadReason(readPath);
+  if (reason) usageFail(`--read-path가 너무 넓다(${reason}): ${readPath}\n따라갈 문서가 든 폴더만 준다.`);
+}
 
 // agy 세션 id는 UUID다. 다른 값(stderr 줄을 통째로 넘긴 것 등)은 데몬까지 보내지 않고 인자 오류로 돌린다.
 const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -139,7 +179,7 @@ if (sessionArgument !== undefined && sessionArgument !== "new" && !SESSION_ID_PA
 }
 if (closeSessionArgument !== undefined) {
   if (!SESSION_ID_PATTERN.test(closeSessionArgument)) usageFail(`--close-session은 세션 id여야 한다: ${closeSessionArgument}`);
-  const extra = [sessionArgument && "--session", schemaArgument && "--schema", timeoutArgument && "--timeout", modelArgument && "--model", promptSource].filter(Boolean);
+  const extra = [sessionArgument && "--session", schemaArgument && "--schema", timeoutArgument && "--timeout", modelArgument && "--model", toolsArgument && "--tools", promptSource].filter(Boolean);
   if (extra.length) usageFail(`--close-session은 --vendor 말고 다른 인자와 함께 주지 않는다: ${extra.join(" ")}`);
 }
 
@@ -188,12 +228,26 @@ if (!fs.existsSync(AGY_EXECUTABLE_PATH)) {
 
 // ACP에는 agy -p의 --json-schema에 해당하는 것이 없다. 스키마를 프롬프트에 붙여 JSON만 답하게 하고,
 // 강제가 아니라 부탁이므로 아래 schemaMismatch 검사가 어긴 답을 실패로 걸러 낸다.
-const requestPrompt = schema
+const schemaPrompt = schema
   ? `${prompt}\n\n---\nReply with ONLY a single JSON value that conforms to the JSON Schema below. No code fence, no prose before or after.\n${JSON.stringify(schema)}`
   : prompt;
 
-// pipe 이름에 데몬 스크립트 내용의 해시를 넣는다. 데몬을 고치면 새 이름으로 새 데몬이 뜨고, 옛 데몬은 유휴 한도에 내려간다.
-const daemonHash = crypto.createHash("sha256").update(fs.readFileSync(DAEMON_SCRIPT_PATH)).digest("hex").slice(0, 12);
+// 도구를 연 요청은 쓸 수 있는 도구를 앞에 알린다. 알리지 않으면 모델이 막힌 도구(명령·MCP)부터 시도하다 돌아간다(2026-12-06 실측).
+// 판정은 이 안내가 아니라 ask-llm-tool-gate.mjs가 한다. 안내를 바꾸면 그 판정과 맞는지 본다.
+const FETCH_PAGE_SCRIPT_PATH = path.join(import.meta.dirname, "ask-llm-fetch-page.mjs");
+const TOOL_PREAMBLES = {
+  none: "",
+  read: `[Tools for this request]\nYou can read files with read_file, but only files inside these paths:\n${readPaths.map((readPath) => `- ${readPath}`).join("\n")}\nThere is no tool to list folders: follow the paths written in this prompt and in the files you read. Every other tool (commands, writing files, web) is blocked.\n\n---\n\n`,
+  web: `[Tools for this request]\nYou can search the web with search_web. To read a web page, the only allowed command is:\nnode "${FETCH_PAGE_SCRIPT_PATH}" <url>\nor, to show only the parts of the page around a phrase:\nnode "${FETCH_PAGE_SCRIPT_PATH}" <url> --find "<phrase>"\nEvery other tool and command (reading or writing files, other commands) is blocked.\n\n---\n\n`,
+};
+const requestPrompt = TOOL_PREAMBLES[toolScope] + schemaPrompt;
+
+// pipe 이름에 데몬 스크립트와 데몬이 import하는 도구 판정 스크립트 내용의 해시를 넣는다.
+// 둘 중 하나를 고치면 새 이름으로 새 데몬이 뜨고, 옛 데몬은 유휴 한도에 내려간다.
+const daemonHash = crypto.createHash("sha256")
+  .update(fs.readFileSync(DAEMON_SCRIPT_PATH))
+  .update(fs.readFileSync(path.join(import.meta.dirname, "ask-llm-tool-gate.mjs")))
+  .digest("hex").slice(0, 12);
 const pipePath = `\\\\.\\pipe\\ask-llm-agy-${os.userInfo().username}-${daemonHash}`;
 
 function connect() {
@@ -253,7 +307,7 @@ if (closingSession) {
 }
 
 const answerTimeoutMs = Math.min(ANSWER_TIMEOUT_MS, TOTAL_TIMEOUT_MS - (Date.now() - startedAt));
-const response = await request(socket, { prompt: requestPrompt, family: modelArgument, defaultFamily: vendor.families[0], effort: vendor.effort, timeoutMs: answerTimeoutMs, session: sessionArgument });
+const response = await request(socket, { prompt: requestPrompt, family: modelArgument, defaultFamily: vendor.families[0], effort: vendor.effort, timeoutMs: answerTimeoutMs, session: sessionArgument, ...(toolScope !== "none" && { tools: toolScope, readPaths }) });
 
 // 선택한 모델을 사람이 볼 수 있게 남긴다. stdout은 호출한 쪽이 답으로 읽으므로 stderr에 출력한다.
 if (response.model) console.error(`ask-llm: ${vendorName} 모델 ${response.model}`);
@@ -264,6 +318,8 @@ if (!response.ok) {
 if (!response.text?.trim()) fail(`${vendorName}가 빈 답을 보냈다.`);
 // 이어 물을 때 줄 id. 호출한 쪽이 stderr에서 이 줄을 찾아 다음 호출의 --session에 넘긴다.
 if (response.sessionId) console.error(`ask-llm: session ${response.sessionId}`);
+// 막힌 도구 호출이 있어도 답은 받는다. 받는 모델이 그 파일·페이지를 못 읽고 답했다는 것을 호출한 쪽이 알게 한다.
+for (const entry of response.denied ?? []) console.error(`ask-llm: blocked tool call ${entry.name} ${JSON.stringify(entry.args).slice(0, 300)}`);
 
 if (schema) {
   // 부탁을 어기고 코드 펜스로 감싸 오는 경우만 벗긴다. 그 밖의 군더더기는 JSON 파싱에서 실패로 걸린다.

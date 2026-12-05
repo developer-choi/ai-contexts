@@ -8,7 +8,8 @@
 // 이어 물을 세션 id는 SESSION_REGISTRY_PATH에 적어, 데몬이 내려갔다 다시 떠도 session/load로 되살린다.
 // 목록에 없는 id는 거절한다. agy는 session/close한 세션도 load로 되살려서(2026-12-06 실측), 닫힘은 이 목록이 정한다.
 //
-// 요청: named pipe에 JSON 한 줄 {prompt, family?, defaultFamily, effort, timeoutMs, session?} 또는 {closeSession}
+// 요청: named pipe에 JSON 한 줄 {prompt, family?, defaultFamily, effort, timeoutMs, session?, tools?, readPaths?} 또는 {closeSession}
+//   tools는 "read"·"web" 중 하나이고 없으면 도구를 모두 막는다. readPaths는 tools가 read일 때 읽어도 되는 절대 경로다.
 //   family는 호출한 쪽이 --model을 줬을 때만 온다. 이어 묻는 세션은 만들 때의 모델을 목록에 적어 두고 그것을 쓴다.
 // 응답: JSON 한 줄 {ok: true, text, model, sessionId?} 또는 {ok: false, reason}
 //
@@ -16,6 +17,8 @@
 //   - 모델을 지정하지 않으면 agy 기본 모델로 돈다(2026-11-15에는 Argon, 2026-12 agy 1.5.20에서는 Neon High). 세션마다 session/set_model로 지정한다.
 //   - ACP에는 --json-schema에 해당하는 것이 없다. 스키마는 ask-llm.mjs가 프롬프트에 붙이고 직접 검사한다.
 //   - 도구 차단은 -p와 같이 작업 폴더 .agents/hooks.json의 PreToolUse 훅으로 걸린다(run_command 거부 확인).
+//     훅 파일은 데몬이 뜰 때 한 번 쓰고, 요청마다 다른 도구 범위는 훅이 읽는 정책 파일로 바꾼다.
+//   - 훅이 허용한 run_command에도 agy는 session/request_permission을 보낸다(read_file·search_web은 안 보낸다, 2026-12-06 실측).
 //   - agy를 끈 직후 작업 폴더를 지우면 아직 잡고 있어 EPERM이 난다. 종료를 기다린 뒤 지운다.
 //   - 다시 띄운 agy에서 session/load한 세션은 모델이 agy 기본 모델로 돌아간다(2026-12-06 실측). 그래서 이어 물을 때도 매번 세션 목록의 모델로 다시 지정한다.
 //   - session/load는 앞 회차 답을 session/update로 다시 흘린다. 답 조각은 load가 끝난 뒤부터 모은다.
@@ -25,6 +28,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { decideToolCall, readPolicy, recordDenial } from "./ask-llm-tool-gate.mjs";
 
 const [, , PIPE_PATH, LOG_PATH] = process.argv;
 const AGY_EXECUTABLE_PATH = path.join(process.env.LOCALAPPDATA ?? "", "agy", "bin", "agy.exe");
@@ -42,19 +46,20 @@ function log(message) {
   try { fs.appendFileSync(LOG_PATH, `${new Date().toISOString()} [${process.pid}] ${message}\n`); } catch { /* 로그를 못 써도 계속한다 */ }
 }
 
-// matcher "*"로 모든 도구 호출에 이 판정을 건다. 받는 모델은 어떤 도구도 사용하지 못한다.
-const TOOL_GATE_SCRIPT = `process.stdout.write(JSON.stringify({ decision: "deny", reason: "tools are disabled for this request" }));`;
+// matcher "*"로 모든 도구 호출에 ask-llm-tool-gate.mjs의 판정을 건다. 요청마다 POLICY_DIR에 적은 도구 범위가 없으면 모두 막는다.
+const TOOL_GATE_PATH = path.join(import.meta.dirname, "ask-llm-tool-gate.mjs");
 const TOOL_GATE_HOOKS = {
-  "deny-all-tools": {
-    PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: `"${process.execPath}" tool-gate.cjs`, timeout: 10 }] }],
+  "ask-llm-tool-gate": {
+    PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: `"${process.execPath}" "${TOOL_GATE_PATH}"`, timeout: 10 }] }],
   },
 };
 
 // 작업 폴더는 빈 임시 폴더다. 호출한 쪽 레포가 워크스페이스로 잡히지 않고, 위 훅도 여기 둔다.
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "ask-llm-"));
-fs.mkdirSync(path.join(workDir, ".agents"));
+// 훅은 .agents/를 cwd로 돌아 policies/<세션 id>.json을 읽는다. 경로를 바꾸면 ask-llm-tool-gate.mjs의 POLICY_DIR도 같이 고친다.
+const POLICY_DIR = path.join(workDir, ".agents", "policies");
+fs.mkdirSync(POLICY_DIR, { recursive: true });
 fs.writeFileSync(path.join(workDir, ".agents", "hooks.json"), JSON.stringify(TOOL_GATE_HOOKS));
-fs.writeFileSync(path.join(workDir, ".agents", "tool-gate.cjs"), TOOL_GATE_SCRIPT);
 
 const agy = spawn(AGY_EXECUTABLE_PATH, ["acp"], { cwd: workDir, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
 let server;
@@ -131,12 +136,28 @@ function handleMessage(line) {
   }
   if (message.method === "session/update") {
     const { sessionId, update } = message.params ?? {};
+    // 도구를 연 회차가 무엇을 시도했는지 남긴다(막힌 호출은 턴이 끝난 뒤 "도구 거절" 줄로 따로 남는다). 보낸 파일만으로는 받은 입력이 다 재현되지 않는다(bench 스킬이 이 줄을 본다).
+    if (update?.sessionUpdate === "tool_call") log(`도구 호출 ${sessionId}: ${update.name} ${JSON.stringify(update.args ?? {}).slice(0, 500)}`);
     if (update?.sessionUpdate === "agent_message_chunk" && sessions.has(sessionId)) sessions.get(sessionId).push(update.content?.text ?? "");
     return;
   }
-  // 도구 실행 허가 요청은 모두 거절한다. 훅이 먼저 막지만 이중으로 둔다.
+  // 도구 실행 허가 요청은 훅과 같은 판정으로 답한다. 허용 범위 밖은 훅이 먼저 막지만, 여기서도 거절한다.
+  // agy는 훅이 허용한 run_command에도 이 요청을 보낸다(2026-12-06 실측). 거절하면 턴이 빈 답으로 끝난다.
   if (message.method === "session/request_permission") {
-    send({ jsonrpc: "2.0", id: message.id, result: { outcome: { outcome: "cancelled" } } });
+    const { sessionId, toolCall, options } = message.params ?? {};
+    const allowOption = options?.find((option) => option.kind === "allow_once");
+    const verdict = decideToolCall(readPolicy(POLICY_DIR, sessionId), toolCall);
+    if (!verdict.allow) recordDenial(POLICY_DIR, sessionId, toolCall, verdict.reason);
+    const outcome = verdict.allow && allowOption ? { outcome: "selected", optionId: allowOption.optionId } : { outcome: "cancelled" };
+    send({ jsonrpc: "2.0", id: message.id, result: { outcome } });
+  }
+}
+
+function readDenied(deniedPath) {
+  try {
+    return fs.readFileSync(deniedPath, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  } catch {
+    return [];
   }
 }
 
@@ -187,9 +208,11 @@ function writeRegistry(registry) {
 }
 
 // family는 세션을 만들 때 고른 모델 이름이다. 이어 묻는 회차는 이 값으로 모델을 다시 지정한다.
-function touchRegistry(sessionId, family) {
+// tools는 이 세션 첫 회차의 도구 범위(none 포함)다. 앞 회차에 보내거나 읽은 내용이 대화에 남아 있어,
+// 다른 범위(none·read 뒤 web)를 열면 그 내용이 웹으로 샐 수 있다. 뒤 회차는 같은 범위나 none만 받는다.
+function touchRegistry(sessionId, family, tools) {
   const registry = readRegistry();
-  registry[sessionId] = { lastUsedAt: Date.now(), family };
+  registry[sessionId] = { lastUsedAt: Date.now(), family, tools };
   writeRegistry(registry);
 }
 
@@ -200,7 +223,7 @@ function dropFromRegistry(sessionId) {
 }
 
 // 이어 물을 세션을 잡는다. 같은 세션에 두 요청이 겹치지 않게, await 전에 busy를 건다.
-async function acquireSession(sessionId, requestedFamily) {
+async function acquireSession(sessionId, requestedFamily, requestedTools) {
   const entry = readRegistry()[sessionId];
   if (!entry || Date.now() - entry.lastUsedAt > SESSION_REGISTRY_TTL_MS) {
     return { reason: `이어 물을 세션이 없다: ${sessionId}\n닫았거나, 오래 사용하지 않아 정리됐거나, 모르는 id다.` };
@@ -208,11 +231,16 @@ async function acquireSession(sessionId, requestedFamily) {
   if (requestedFamily && requestedFamily !== entry.family) {
     return { reason: `세션 ${sessionId}는 ${entry.family}로 만들었다. 이어 물을 때 다른 모델(${requestedFamily})을 주지 않는다.` };
   }
+  // 첫 회차 범위가 없는 세션(이 기능 전에 만든 것)은 none으로 시작한 것으로 본다.
+  const sessionTools = entry.tools ?? "none";
+  if (requestedTools && requestedTools !== sessionTools) {
+    return { reason: `세션 ${sessionId}는 첫 회차를 --tools ${sessionTools}로 연 세션이다. 뒤 회차에는 같은 범위나 none만 준다. 다른 범위(${requestedTools})는 새 세션으로 묻는다.` };
+  }
   const open = openSessions.get(sessionId);
   if (open?.busy) return { reason: `세션 ${sessionId}에 앞 요청이 아직 돌고 있다. 그 답을 받은 뒤 다시 묻는다.` };
   if (open) {
     open.busy = true;
-    return { availableModels: open.availableModels, family: entry.family };
+    return { availableModels: open.availableModels, family: entry.family, tools: entry.tools };
   }
   // 데몬이 다시 떠서 이 agy에는 없는 세션이다. load로 되살린다.
   const reserved = { busy: true, availableModels: [] };
@@ -221,7 +249,7 @@ async function acquireSession(sessionId, requestedFamily) {
     const loaded = await call("session/load", { sessionId, cwd: workDir, mcpServers: [] });
     reserved.availableModels = loaded.models?.availableModels ?? [];
     log(`세션을 되살렸다: ${sessionId}`);
-    return { availableModels: reserved.availableModels, family: entry.family };
+    return { availableModels: reserved.availableModels, family: entry.family, tools: entry.tools };
   } catch (error) {
     openSessions.delete(sessionId);
     return { reason: `이어 물을 세션을 되살리지 못했다: ${sessionId}\n${error.message}` };
@@ -243,17 +271,20 @@ async function closeSession(sessionId) {
 
 // session: 없으면 한 번 묻고 닫는 세션, "new"면 남겨 둘 새 세션, 그 밖이면 이어 물을 세션 id
 // family: 이어 묻는 요청은 호출한 쪽이 --model을 안 줬으면 비어 오고, 세션을 만들 때의 모델을 쓴다.
-async function ask({ prompt, family: requestedFamily, defaultFamily, effort, timeoutMs, session: sessionRequest }) {
+async function ask({ prompt, family: requestedFamily, defaultFamily, effort, timeoutMs, session: sessionRequest, tools, readPaths }) {
   const keepSession = sessionRequest !== undefined;
   let family = requestedFamily ?? defaultFamily;
   let sessionId;
   let availableModels;
+  // 세션 목록에 남길 첫 회차 도구 범위. 이어 묻는 회차는 앞에 적힌 것을 그대로 이어 적는다.
+  let sessionTools = tools ?? "none";
   if (keepSession && sessionRequest !== "new") {
-    const acquired = await acquireSession(sessionRequest, requestedFamily);
+    const acquired = await acquireSession(sessionRequest, requestedFamily, tools);
     if (acquired.reason) return { ok: false, reason: acquired.reason };
     sessionId = sessionRequest;
     availableModels = acquired.availableModels;
     family = acquired.family;
+    sessionTools = acquired.tools ?? "none";
   } else {
     const session = await call("session/new", { cwd: workDir, mcpServers: [] });
     sessionId = session.sessionId;
@@ -264,6 +295,11 @@ async function ask({ prompt, family: requestedFamily, defaultFamily, effort, tim
   let succeeded = false;
   let pendingTurnEnd = null;
   sessions.set(sessionId, []);
+  // 이 요청 동안만 도구 범위를 연다. finally에서 지우므로, 시간 초과로 취소한 턴이 뒤늦게 부르는 도구는 막힌다.
+  const policyPath = path.join(POLICY_DIR, `${sessionId}.json`);
+  const deniedPath = path.join(POLICY_DIR, `${sessionId}.denied.jsonl`);
+  fs.rmSync(deniedPath, { force: true });
+  if (tools) fs.writeFileSync(policyPath, JSON.stringify({ tools, readPaths: readPaths ?? [] }));
   try {
     const model = pickLatestModel(availableModels, family, effort);
     // 요청받은 이름이 없으면 다른 이름(Flash 등)으로 조용히 넘어가지 않는다. 이름이 바뀌었으면 사람이 ask-llm.mjs의 VENDORS를 고친다.
@@ -288,17 +324,22 @@ async function ask({ prompt, family: requestedFamily, defaultFamily, effort, tim
       return { ok: false, reason: "timeout", model };
     }
     if (outcome.usage) log(`사용량 ${sessionId}: ${JSON.stringify(outcome.usage)}`);
+    // 막힌 도구 호출은 턴을 실패시키지 않는다. 받는 모델이 못 읽은 채 답했을 수 있으니 호출한 쪽에 넘긴다.
+    const denied = readDenied(deniedPath);
+    for (const entry of denied) log(`도구 거절 ${sessionId}: ${entry.name} ${JSON.stringify(entry.args).slice(0, 500)} (${entry.reason})`);
     if (outcome.stopReason !== "end_turn") return { ok: false, reason: `답이 정상 종료가 아니다 (stopReason: ${outcome.stopReason})`, model };
     // 빈 답도 실패로 돌려, 새로 연 세션이 id 없이 목록에만 남지 않게 한다.
     if (!sessions.get(sessionId).join("").trim()) return { ok: false, reason: "빈 답을 보냈다", model };
     succeeded = true;
-    return { ok: true, text: sessions.get(sessionId).join(""), model, ...(keepSession && { sessionId }) };
+    return { ok: true, text: sessions.get(sessionId).join(""), model, denied, ...(keepSession && { sessionId }) };
   } finally {
+    fs.rmSync(policyPath, { force: true });
+    fs.rmSync(deniedPath, { force: true });
     sessions.delete(sessionId);
     // 새로 연 세션은 첫 답을 못 받으면 남기지 않는다. 호출한 쪽은 그 id를 받지 못했다.
     // 이어 묻던 세션은 한 회차가 실패해도 남겨, 같은 id로 다시 물을 수 있게 한다.
     if (keepSession && (succeeded || !isNewSession)) {
-      touchRegistry(sessionId, family);
+      touchRegistry(sessionId, family, sessionTools);
       const release = () => { const open = openSessions.get(sessionId); if (open) open.busy = false; };
       if (pendingTurnEnd) pendingTurnEnd.then(release);
       else release();
