@@ -54,8 +54,19 @@ function shutdown(reason) {
   log(`종료: ${reason}`);
   server?.close();
   if (agy.exitCode === null) agy.kill();
-  const removeWorkDir = () => {
-    try { fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (error) { log(`작업 폴더를 못 지웠다: ${error.message}`); }
+  // agy가 exit한 뒤에도 몇 초 동안 폴더를 잡고 있어 바로 지우면 EPERM이 난다(2026-12-06 실측: 1초 재시도로는 매번 실패하고, 나중에는 지워진다).
+  // 그래서 10초까지 다시 시도한다.
+  const removeWorkDir = async () => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        fs.rmSync(workDir, { recursive: true, force: true });
+        log(`작업 폴더를 지웠다 (${attempt}번째 시도)`);
+        break;
+      } catch (error) {
+        if (attempt >= 20) { log(`작업 폴더를 못 지웠다: ${error.message}`); break; }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
     process.exit(0);
   };
   if (agy.exitCode === null) agy.once("exit", removeWorkDir);
