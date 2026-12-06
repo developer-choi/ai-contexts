@@ -1584,6 +1584,11 @@ const freeRepoCases = (repos) => {
   ['check-git-merge-policy.mjs', `git -C ${gated} pull origin feature`, 'deny', '다른 브랜치를 받는 pull은 차단'],
   ['check-git-merge-policy.mjs', `git -C ${gated} pull origin main feature`, 'deny', '브랜치를 둘 이상 받는 pull은 차단'],
   ['check-git-merge-policy.mjs', `git -C ${gated} pull origin feature:main`, 'deny', 'refspec pull은 차단'],
+  // 셸 리다이렉션은 git 인자가 아니다 — 브랜치로 읽혀 판정이 바뀌면 안 된다.
+  ['check-git-merge-policy.mjs', `git -C ${gated} pull origin main 2>&1 | tail -3`, 'pass', '리다이렉션이 붙어도 같은 브랜치 pull은 통과'],
+  ['check-git-merge-policy.mjs', `git -C ${gated} pull origin main > out.txt`, 'pass', '파일 리다이렉션 대상도 브랜치로 읽지 않는다'],
+  ['check-git-merge-policy.mjs', `git -C ${gated} pull origin feature 2>&1`, 'deny', '리다이렉션이 붙어도 다른 브랜치 pull은 차단'],
+  ['check-git-push-policy.mjs', `git -C ${gated} push origin unit/x:main 2>&1`, 'deny', '리다이렉션이 붙어도 보호 브랜치 push는 차단'],
   [
     'check-git-merge-policy.mjs',
     `git -C ${gated} merge feature && git -C ${gated} rebase feature`,

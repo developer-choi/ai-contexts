@@ -13,6 +13,8 @@ import path from "node:path";
 // 둘을 합친 실행 폴더는 invocationCwd가 정한다.
 // 세그먼트당 첫 git 호출만 본다 — `git a | git b`처럼 한 세그먼트에 둘을 넣는
 // 형태는 파이프로 이미 분리되므로 실사용에서 손실이 없다.
+// args에서는 셸 리다이렉션(`2>&1`·`> out.txt`·`<<'MSG'`)을 걷어 둔다. 남아 있으면 `merge --ff-only 2>&1`의
+// `2>&1`이 머지할 브랜치로 읽혀 따라잡기 예외가 빠지고 승인 창을 요구했다(2026-12-06 AC 실측).
 export function findGitInvocations(command, subcommand) {
   const out = [];
   const vars = new Map();
@@ -25,7 +27,7 @@ export function findGitInvocations(command, subcommand) {
       if (tokens[i] !== "git") continue;
       const parsed = parseGitInvocation(tokens, i + 1);
       if (parsed && parsed.subcommand === subcommand) {
-        out.push({ args: parsed.args, cwd: parsed.cwd && expandVars(parsed.cwd, vars), moveCwd: folder.current });
+        out.push({ args: stripRedirections(parsed.args), cwd: parsed.cwd && expandVars(parsed.cwd, vars), moveCwd: folder.current });
       }
       break;
     }
