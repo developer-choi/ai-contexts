@@ -14,9 +14,12 @@ import { ask, deny, getCommand, getCwd, lacksTidyLine, readPayload, tidyRequest 
 //      이 경우만 `git rev-parse --abbrev-ref HEAD`로 현재 브랜치를 읽어 보호 여부를 판정한다.
 //      merge는 승인 등급 레포면 승인 창(ask)으로 사용자 결정을 받는다 — 사용자가 터미널에서 손으로 치던 것을
 //      승인 한 번으로 줄이되, 결정 주체는 그대로 사용자다. PR 전용 레포는 차단(PR로만 들어간다).
-//      pull/rebase/cherry-pick은 차단 유지.
+//      rebase/cherry-pick은 차단 유지.
 //      예외: `merge --ff-only`로 현재 보호 브랜치를 자기 upstream에 따라잡는 동기화(origin/main→main)는 묻지 않고 허용한다(isUpstreamCatchUp).
 //      결정이 끝난 원격 커밋을 로컬에 맞추는 ff라 사용자 결정이 아니다.
+//      pull은 같은 브랜치의 원격을 받아 오는 것(인자 없음·원격 이름만·`<원격> <현재 브랜치>`)이면 허용한다(isSameBranchPull).
+//      사용자가 다른 기기에서 반영·푸시한 것을 받는 자리라, 로컬이 앞서 있어 머지 커밋이 생기더라도 막지 않기로
+//      했다(2026-12-06 사용자 결정). 다른 브랜치를 받아 오는 pull(`pull origin feature`)은 작업 브랜치 통합이라 차단한다.
 // push(refspec→보호 브랜치)는 check-git-push-policy.mjs가 이미 담당하므로 여기서 중복 처리하지 않는다
 // (한 명령에 deny가 두 번 뜨는 것을 막는다). reset 포인터 이동은 check-git-reset-policy.mjs 담당.
 const payload = readPayload();
@@ -25,11 +28,12 @@ if (typeof cmd !== "string") process.exit(0);
 if (!/\b(merge|pull|rebase|cherry-pick|branch|checkout|switch)\b/.test(cmd)) process.exit(0);
 
 const PROTECTED = /^(master|main|develop|release)$/;
-// 머지는 MERGE_ASK가 다루므로 이 문구는 pull·rebase·cherry-pick·포인터 이동만 다룬다. 마지막 문장은
+// 머지는 MERGE_ASK가 다루므로 이 문구는 다른 브랜치를 받는 pull·rebase·cherry-pick·포인터 이동만 다룬다. 마지막 문장은
 // 여기 걸린 AI가 실은 작업 브랜치를 통합하려던 것일 때 갈 길이다.
 const MERGE_MSG =
-  "보호 브랜치(master/main/develop/release) 위의 pull·rebase·cherry-pick·포인터 강제 이동은 사용자 결정 사항입니다 — 단 FREE 등급 레포(repo-tiers.mjs)는 면제되어 AI가 직접 실행합니다. " +
-  "그 밖의 레포에서는 AI가 직접 실행하지 말고(pull/rebase/cherry-pick, branch -f, checkout -B, switch -C) 실행할 명령을 사용자에게 안내하세요. " +
+  "보호 브랜치(master/main/develop/release) 위의 rebase·cherry-pick·다른 브랜치를 받는 pull·포인터 강제 이동은 사용자 결정 사항입니다 — 단 FREE 등급 레포(repo-tiers.mjs)는 면제되어 AI가 직접 실행합니다. " +
+  "같은 브랜치의 원격을 받는 pull(`git -C <레포> pull`)은 막지 않습니다. " +
+  "그 밖의 레포에서는 AI가 직접 실행하지 말고(rebase/cherry-pick, 다른 브랜치 pull, branch -f, checkout -B, switch -C) 실행할 명령을 사용자에게 안내하세요. " +
   "작업 브랜치를 보호 브랜치에 넣는 것은 이 명령들 대신 머지 직전까지(워크트리 커밋·rebase) 끝낸 뒤 승인 등급 레포면 `git -C <레포 절대경로> merge --ff-only <branch>`를 내면 승인 창이 뜨고(서브에이전트는 메인에 요청), PR 전용 레포면 작업 브랜치를 push해 PR을 엽니다.";
 
 // PR 전용 레포의 보호 브랜치 머지 차단 사유. 승인 창 사유(MERGE_ASK)와 같은 세 가지를 보인다.
@@ -146,6 +150,7 @@ for (const sub of ["merge", "pull", "rebase", "cherry-pick"]) {
     if (!PROTECTED.test(branch)) continue;
     // 예외: 현재 보호 브랜치를 자기 upstream으로 따라잡는 `merge --ff-only`만 허용(동기화이지 결정이 아님).
     if (sub === "merge" && isUpstreamCatchUp(inv, gitOpts)) continue;
+    if (sub === "pull" && isSameBranchPull(inv.args, branch)) continue;
     if (sub === "merge") {
       const merge = { repo: originRepoName(gitOpts.cwd), branch, source: mergeSources(inv.args), gitOpts };
       if (repoTier(gitOpts.cwd) === "pr-only") deny(MERGE_PR_ONLY(merge));
@@ -272,16 +277,30 @@ function isUpstreamCatchUp(inv, gitOpts) {
   return ref === upstream || ref === "@{u}" || ref === "@{upstream}";
 }
 
-// 머지로 들어갈 브랜치(들). 값을 받는 옵션의 값은 건너뛴다 — `-m "msg" feature`의 msg를 브랜치로 적지 않게.
-// 인자가 없으면 git이 upstream을 머지한다.
+// `pull`이 현재 브랜치와 같은 브랜치의 원격을 받아 오는가. 인자 없음(upstream)·원격 이름만(그 원격의
+// 설정된 브랜치)·`<원격> <현재 브랜치>`만 참이다. 브랜치를 둘 이상 주거나 refspec(`a:b`)·다른 브랜치를 주면 거짓.
+function isSameBranchPull(args, branch) {
+  const positionals = positionalArgs(args);
+  if (positionals.length <= 1) return positionals.every((p) => !p.includes(":"));
+  if (positionals.length > 2) return false;
+  return stripRef(positionals[1]) === branch;
+}
+
+// 머지로 들어갈 브랜치(들). 인자가 없으면 git이 upstream을 머지한다.
 function mergeSources(args) {
-  const VALUED = new Set(["-m", "-F", "-s", "-X", "--file", "--strategy", "--strategy-option", "--cleanup", "--into-name"]);
+  const out = positionalArgs(args);
+  return out.length > 0 ? out.join(", ") : "upstream";
+}
+
+// 옵션이 아닌 인자. 값을 받는 옵션의 값은 건너뛴다 — `-m "msg" feature`의 msg를 브랜치로 읽지 않게.
+function positionalArgs(args) {
+  const VALUED = new Set(["-m", "-F", "-s", "-X", "--file", "--strategy", "--strategy-option", "--cleanup", "--into-name", "--depth", "--upload-pack"]);
   const out = [];
   for (let i = 0; i < args.length; i += 1) {
     if (VALUED.has(args[i])) i += 1;
     else if (!args[i].startsWith("-")) out.push(args[i]);
   }
-  return out.length > 0 ? out.join(", ") : "upstream";
+  return out;
 }
 
 function flagValues(args, ...flags) {

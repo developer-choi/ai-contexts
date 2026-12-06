@@ -1576,6 +1576,14 @@ const freeRepoCases = (repos) => {
     { agentId: 'zz-probe', description: '', reasonIncludes: ['메인에 보고'] },
   ],
   ['check-git-merge-policy.mjs', `git -C ${gated} rebase feature`, 'deny', '승인 등급은 보호 브랜치 위 rebase 차단 유지'],
+  // 같은 브랜치의 원격을 받는 pull은 통과, 다른 브랜치를 받는 pull은 작업 브랜치 통합이라 차단.
+  ['check-git-merge-policy.mjs', `git -C ${gated} pull`, 'pass', '인자 없는 pull은 통과'],
+  ['check-git-merge-policy.mjs', `git -C ${gated} pull --rebase origin`, 'pass', '원격 이름만 준 pull은 옵션이 있어도 통과'],
+  ['check-git-merge-policy.mjs', `git -C ${gated} pull origin main`, 'pass', '현재 브랜치와 같은 이름의 원격 브랜치 pull은 통과'],
+  ['check-git-merge-policy.mjs', `git -C ${gated} pull -X theirs origin main`, 'pass', '값을 받는 옵션의 값은 브랜치로 읽지 않는다'],
+  ['check-git-merge-policy.mjs', `git -C ${gated} pull origin feature`, 'deny', '다른 브랜치를 받는 pull은 차단'],
+  ['check-git-merge-policy.mjs', `git -C ${gated} pull origin main feature`, 'deny', '브랜치를 둘 이상 받는 pull은 차단'],
+  ['check-git-merge-policy.mjs', `git -C ${gated} pull origin feature:main`, 'deny', 'refspec pull은 차단'],
   [
     'check-git-merge-policy.mjs',
     `git -C ${gated} merge feature && git -C ${gated} rebase feature`,
