@@ -41,10 +41,12 @@ const execFileAsync = promisify(childProcess.execFile);
 
 // fixture 준비용 git. 동기 실행(execSync)은 스레드를 통째로 멈춰 이미 떠 있는 훅들의 완료
 // 콜백까지 같이 세운다 — 준비 한 번이 곧 전 그룹의 정지 구간이 되므로 비동기로만 부른다.
+// 시험 레포는 기기의 전역 git 설정을 읽지 않는다. 전역에 등록된 커밋 검사 훅이 시험 재료로 쓰는
+// 금지 표현 md의 커밋을 막는다.
 function runGit(args, cwd, env) {
   return execFileAsync('git', args, {
     cwd,
-    env: env ? { ...process.env, ...env } : process.env,
+    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', ...env },
     windowsHide: true,
   });
 }
