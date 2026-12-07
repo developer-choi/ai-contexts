@@ -21,6 +21,8 @@ const APPROVAL_GATED_REPOS = new Set([
   "ai-contexts",
   "knowledge-archive",
   "monorepo-playground",
+  "dsa-playground",
+  "developer-choi",
 ]);
 
 // 레포 이름 → 등급. 빈 이름(레포를 못 정함)도 목록 밖이라 PR 전용이 된다 —
