@@ -40,13 +40,9 @@ const AGY_EXECUTABLE_PATH = path.join(process.env.LOCALAPPDATA ?? "", "agy", "bi
 
 // --timeout을 안 줬을 때 답을 기다리는 한도(초). [인자](ask-llm.md#인자)의 기본값과 같은 값이다. 바꾸면 그 문서도 같이 고친다.
 const DEFAULT_ANSWER_TIMEOUT_SECONDS = 240;
-// --timeout 상한(초). 셸 도구 timeout 최대 600초에서 [인자](ask-llm.md#인자)가 더하라는 여유 20초를 뺐다. 그 여유를 바꾸면 이 값도 같이 고친다.
-// 이보다 크면 도구가 먼저 끊어 실패 사유 없이 끝나므로 받지 않는다.
+// --timeout 상한(초). 셸 도구 timeout 최대 600초 안에 데몬 기동까지 끝나게 잡았다. [인자](ask-llm.md#인자)의 상한과 같은 값이다. 바꾸면 그 문서도 같이 고친다.
 const MAX_ANSWER_TIMEOUT_SECONDS = 580;
-// 데몬 기동에 따로 잡아 두는 몫. 답 한도에 더해 전체 한도가 된다.
-// 이 값과 request()의 응답 대기 여유(3초)를 합한 것이 [인자](ask-llm.md#인자)의 여유 20초 안에 들어야 한다. 키우면 그 문서도 같이 고친다.
-// 기본값이면 전체 252초로 Claude Code 셸 도구(Bash·PowerShell)의 기본 타임아웃(120초)보다 길다.
-// 그래서 [인자](ask-llm.md#인자)는 --timeout을 안 줘도 셸 도구 timeout을 주라고 한다. 기동이 길어지면 답 한도를 그만큼 줄인다.
+// 데몬 기동에 따로 잡아 두는 시간. 답 한도와 합쳐 전체 한도가 된다. 기동이 길어지면 답 한도를 그만큼 줄인다.
 const DAEMON_START_ALLOWANCE_MS = 12_000;
 // 데몬이 없을 때 띄워서 pipe가 열리기까지 기다리는 한도. 데몬의 initialize 한도(10초)보다 조금 길게 둔다.
 // 보통은 1초 안에 열린다(2026-11-15 실측: 데몬을 띄우는 첫 호출 전체 4~5초).
