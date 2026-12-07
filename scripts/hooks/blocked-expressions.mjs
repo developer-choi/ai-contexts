@@ -3,7 +3,7 @@
 //
 // 사용자가 반려한 말을 모은 금지 표현 목록(`blocked-expressions.json`)의 검사·겹침 찾기 스크립트다.
 //
-// 이 목록 하나를 세 곳이 읽는다. 프롬프트 md 커밋 훅(check-wording.mjs), write-doc 채점과 리뷰어 입력
+// 이 목록 하나를 세 곳이 읽는다. md 커밋 훅(check-wording.mjs), write-doc 채점과 리뷰어 입력
 // (`plugins/ac/skills/write-doc/scripts/rejected.mjs`), Claude 커밋 메시지 훅(check-git-commit-policy.mjs).
 // 목적은 모두 사람이 읽기 쉬운 글이고, 어느 글에 거는지는 행의 `scope`가 정한다.
 //
@@ -15,10 +15,10 @@
 //              REGEX = words가 정규식 원문이다(`giu` 플래그). 글자를 하나씩 적을 수 없는 규칙(이모지 전부 등)에만 쓴다.
 //              문자열 행과의 겹침 검사는 하지 않는다.
 //   exclusions 걸려도 넘길 정상 쓰임. 각 꼴은 그 행의 낱말 하나를 품어야 한다(REGEX 행이면 정규식 하나에 통째로 맞아야 한다).
-//   scope      PROMPT = 프롬프트 md(커밋 훅), DOC = write-doc 글과 커밋 메시지, BOTH = 둘 다.
+//   scope      PROMPT = 커밋하는 md(커밋 훅), DOC = write-doc 글과 커밋 메시지, BOTH = 둘 다.
 //              출신이 아니라 막는 까닭이 어느 글에서 성립하는지로 정한다(예: 물결표는 GitHub 렌더링 때문이라 DOC).
-//   lane       ALWAYS_BANNED = 어떤 쓰임이든 틀린 말. 커밋 훅은 건드린 파일 전체에서, 채점은 합계에 넣어 게시를 막는다.
-//              NEEDS_REVIEW = 쓰임에 따라 맞기도 한 말. 커밋 훅은 이번 커밋에서 추가·수정한 줄에서만, 채점은 알리기만 한다.
+//   lane       ALWAYS_BANNED = 어떤 쓰임이든 틀린 말. 커밋 훅은 건드린 파일 전체에서 찾아 커밋을 막고, 채점은 합계에 넣어 게시를 막는다.
+//              NEEDS_REVIEW = 쓰임에 따라 맞기도 한 말. 커밋 훅은 이번 커밋에서 추가·수정한 줄에서만 경고하고, 채점은 알리기만 한다.
 //              쓰임을 봐야 갈리는 말을 ALWAYS_BANNED에 넣으면 적발을 0건으로 맞추려고 멀쩡한 문장을 깎는다.
 //              커밋 메시지 훅은 두 레인 모두 막는다.
 //   why        왜 막는가. 경고에 함께 찍혀, 다른 뜻으로 쓴 자리인지 가르는 재료가 된다.

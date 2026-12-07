@@ -26,7 +26,8 @@ export const PRECOMMIT_HOOKS = [
     stateKey: 'wordingHookSetByAiContexts',
     // 훅이 바로 옆에서 읽는 데이터. 훅 파일과 함께 복사하고 함께 걷는다. 원본 목록은 sync
     // 사이에도 자주 고쳐져 사본과 달라질 수 있어, unsync는 동일성 비교 없이 `stateFiles`처럼 지운다.
-    companions: ['blocked-expressions.json'],
+    companions: ['blocked-expressions.json', 'commit-block.mjs'],
+    blocking: 'ALL',
   },
   {
     alias: 'coupling-patterns',
@@ -61,15 +62,23 @@ export const PRECOMMIT_HOOKS = [
     label: 'CLI 사용법 짝 md 검사 훅',
     stateKey: 'cliUsageHookSetByAiContexts',
   },
+  {
+    alias: 'bold-render',
+    file: 'check-bold-render.mjs',
+    companions: ['commit-block.mjs'],
+    blocking: 'ALL',
+    label: '굵게 깨짐 검사 훅',
+    stateKey: 'boldRenderHookSetByAiContexts',
+  },
   // 채용 레포 커밋 검사. 한 파일을 두 이벤트에 건다 — 인자(메시지 파일)가 있으면 메시지를, 없으면
   // staged 변경을 본다. 판정을 Claude 훅(check-git-commit-policy.mjs)도 import하므로 원본은
-  // plugins/ac/hooks/에 있다. 위 훅들과 달리 알림이 아니라 차단이 목적이라 `blocking`이다.
+  // plugins/ac/hooks/에 있다. 알림이 아니라 차단이 목적이라 `blocking`이고, 막는 범위는 채용 레포뿐이다.
   {
     alias: 'recruitment-guard-msg',
     file: 'recruitment-commit-guard.mjs',
     srcDir: 'plugin',
     event: 'commit-msg',
-    blocking: true,
+    blocking: 'RECRUITMENT',
     label: '채용 레포 커밋 메시지 검사 훅',
     stateKey: 'recruitmentGuardMsgHookSetByAiContexts',
   },
@@ -77,7 +86,7 @@ export const PRECOMMIT_HOOKS = [
     alias: 'recruitment-guard-staged',
     file: 'recruitment-commit-guard.mjs',
     srcDir: 'plugin',
-    blocking: true,
+    blocking: 'RECRUITMENT',
     label: '채용 레포 staged 변경 검사 훅',
     stateKey: 'recruitmentGuardStagedHookSetByAiContexts',
   },
@@ -98,6 +107,24 @@ export function precommitHookEvent(hook) {
 
 export function precommitHookDest(hook) {
   return path.join(stateDir, hook.file);
+}
+
+// 전역 설정에 등록할 셸 명령.
+//
+// `|| true`로 감싸는 이유: 전역 훅이라 실패하면 모든 레포의 모든 커밋이 막힌다. 스크립트 내부
+// 오류는 스크립트가 스스로 삼키지만(항상 exit 0), 파일 자체가 없거나 node가 없으면 그 앞에서
+// non-zero로 죽어 커밋이 차단된다. 정탐률이 낮은 알림 때문에 전체 작업이 멈추면 안 되므로 셸
+// 수준에서도 통과시킨다. 실측: `|| true`가 없으면 스크립트 경로가 사라졌을 때 커밋이 실제로 거부된다.
+//
+// `blocking` 훅은 차단이 목적이라 `|| true`를 못 붙인다. 대신 사본이 사라지거나 node가 없을 때
+// 막히는 범위를 셸에서 먼저 좁힌다: `RECRUITMENT`는 채용 레포로 한정하고, `ALL`은 어느 레포에서든
+// 그냥 통과시킨다. `case`·`if`는 못 쓴다 — git이 명령 뒤에 `"$@"`를 붙여 `esac "$@"`가 되어
+// 문법 오류로 죽는다. 이 형태면 `"$@"`가 node 뒤에 붙어 메시지 파일 경로가 전달된다.
+// 채용 레포인지의 정확한 판정은 스크립트가 다시 한다.
+export function precommitHookCommand(hook, dest = precommitHookDest(hook)) {
+  if (hook.blocking === 'ALL') return `! command -v node >/dev/null || [ ! -f "${dest}" ] || node "${dest}"`;
+  if (hook.blocking === 'RECRUITMENT') return `! (git rev-parse --show-toplevel | grep -q /recruitment/) || node "${dest}"`;
+  return `node "${dest}" || true`;
 }
 
 // 훅과 같은 폴더에 두는 데이터 파일: [원본, 사본] 쌍.

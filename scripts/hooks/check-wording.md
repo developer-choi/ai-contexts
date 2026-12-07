@@ -1,6 +1,6 @@
 # check-wording.mjs 사용법
 
-`sync:environment`가 같은 폴더의 `check-wording.mjs`를 `~/.ai-contexts/`로(옆의 `blocked-expressions.json`도 함께) 복사하고 전역 git pre-commit 훅으로 등록한다.
+`sync:environment`가 같은 폴더의 `check-wording.mjs`를 `~/.ai-contexts/`로(옆의 `blocked-expressions.json`·`commit-block.mjs`도 함께) 복사하고 전역 git pre-commit 훅으로 등록한다.
 
 ## 수동 호출
 
@@ -12,6 +12,7 @@
 
 ## exit code와 출력 계약
 
+- 커밋 훅(인자 없음)은 커밋에 든 md에 `ALWAYS_BANNED` 금지 표현이 있으면 1(커밋이 막힌다), 없으면 0이다
 - `--report`는 정상 완료 시 적중 유무와 무관하게 0이다
 - `--report`는 경로가 없거나(사유와 이 문서 위치를 stderr에), 파일이 없거나(`파일이 없다: <절대경로>`), 폴더 아래 md가 없으면(`md가 없다: <절대경로>`) 1이다
 - AC 체크아웃 위임 실행이 실패하면 `체크아웃의 <경로>를 실행하지 못했다: <사유>`를 stderr에 찍고 1이다

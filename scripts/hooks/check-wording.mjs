@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // 사용법: check-wording.md (같은 폴더)
 //
-// 전역 git pre-commit 훅. 이 커밋이 건드린 프롬프트 md를 통째로 훑어 강조 라벨·약한 어휘·군더더기·
-// 영어 먼저 한글 풀이 헤딩·금지 표현(사용자가 못 알아본 말)을 감지해 처방과 함께 경고한다(차단하지 않는다).
+// 전역 git pre-commit 훅. 이 커밋이 건드린 md를 통째로 훑는다.
+// - 모든 md: 금지 표현(사용자가 반려한 말). 레인이 ALWAYS_BANNED면 커밋을 막고, NEEDS_REVIEW면 경고한다.
+// - 프롬프트 md: 강조 라벨·약한 어휘·군더더기·영어 먼저 한글 풀이 헤딩·긴 줄도 경고한다.
 // ~/.ai-contexts/에 그대로 복사돼 어느 레포에서든 돌므로 AC의 다른 모듈을 import하지 않는다.
 // 경로 판정·staged 읽기는 check-count-hardcoding.mjs와 같은 모양이다.
 //
@@ -31,7 +32,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
-// 프롬프트 문서만 본다 — 일반 문서까지 걸면 소음이 된다.
+// 금지 표현 말고는 프롬프트 문서만 본다 — 일반 문서까지 걸면 소음이 된다.
 const PROMPT_DOC = /\/(skills|rules|contexts|meta\/guides)\//;
 const CLAUDE_LIKE = /^(CLAUDE|AGENTS|GEMINI)\.md$/i;
 
@@ -51,7 +52,7 @@ const CRITICAL = /\[CRITICAL\]/gi;
 
 const CATEGORIES = [
   {
-    kind: "emphasis",
+    kind: "EMPHASIS",
     tag: "[강조 라벨 의심]",
     noun: "강조 라벨이",
     patterns: [/\(필수\)/g, /반드시/g, new RegExp(`${H}무조건`, "g")],
@@ -63,7 +64,7 @@ const CATEGORIES = [
     ],
   },
   {
-    kind: "weak",
+    kind: "WEAK",
     tag: "[약한 어휘 의심]",
     noun: "약한 어휘가",
     patterns: [/\(선택\)/g, new RegExp(`필요\\s?시${E}`, "g"), /선택적으로/g, /여부와 무관하게/g],
@@ -75,7 +76,7 @@ const CATEGORIES = [
     ],
   },
   {
-    kind: "filler",
+    kind: "FILLER",
     tag: "[군더더기 낱말 의심]",
     noun: "뜻을 더하지 않는 낱말이",
     patterns: [
@@ -109,7 +110,7 @@ const CATEGORIES = [
 // 아래 공통 꼬리말을 이 범주에는 걸지 않고, 처방이 별도 커밋을 따로 말한다.
 const LONG_LINE = 200;
 const LONG = {
-  kind: "long",
+  kind: "LONG",
   tag: `[긴 한 줄 문단 의심 — ${LONG_LINE}자 이상]`,
   noun: "줄바꿈 없이 이어진 긴 줄이",
   advice: [
@@ -145,7 +146,7 @@ function frontmatterEnd(content) {
 // 내용을 덧붙이는 정상 쓰임이었다. 앞을 막아 `page.md (페이지마다)` 같은 파일 이름은 뺀다.
 const GLOSS_HEADING = /(?<![\w./-])[A-Za-z][A-Za-z -]*[A-Za-z]\s*\([^)]*[가-힣][^)]*\)/g;
 const GLOSS = {
-  kind: "gloss",
+  kind: "GLOSS",
   tag: "[영어 먼저 한글 풀이 헤딩 의심]",
   noun: "영어 용어 뒤에 괄호로 한글 풀이를 단 헤딩이",
   advice: [
@@ -156,19 +157,33 @@ const GLOSS = {
 };
 
 // 사용자가 반려한 말. 낱말은 금지 표현 목록 행에서 오고, 처방도 행마다 다르다(걸린 줄 아래에 찍힌다).
-// 레인이 NEEDS_REVIEW인 행은 쓰임에 따라 맞기도 한 말이라 이번 커밋에서 추가·수정한 줄에서만 짚는다.
-// 파일 전체에서 짚으면 원래 있던 정상 쓰임까지 매 커밋 끌려 나온다.
-const BLOCKED = {
-  kind: "blocked",
-  tag: "[금지 표현 의심]",
+// 레인이 ALWAYS_BANNED인 행은 건드린 파일 전체에서 찾아 커밋을 막는다.
+const BANNED = {
+  kind: "BANNED",
+  tag: "[금지 표현]",
   noun: "사용자가 반려한 말이",
   advice: [
     "판단: 걸린 말을 줄 아래 「대신」의 말로 바꾼다. 바로 옆에 이미 풀려 있으면 그 말만 지운다.",
-    "      NEEDS_REVIEW 줄은 쓰임을 보고, 다른 뜻으로 멀쩡히 쓴 자리면 그대로 둔다.",
+    "      전체 목록: node ~/.ai-contexts/check-wording.mjs --report <파일>",
+    "      정상 쓰임인데 걸렸으면 사용자에게 확인받고 금지 표현 목록에서 그 행의 exclusions에 꼴을 넣는다",
+    "      (고치는 순서: ~/WebstormProjects/main/ai-contexts/scripts/hooks/blocked-expressions.md).",
+  ],
+};
+
+// 레인이 NEEDS_REVIEW인 행은 쓰임에 따라 맞기도 한 말이라 이번 커밋에서 추가·수정한 줄에서 경고만 한다.
+// 파일 전체에서 짚으면 원래 있던 정상 쓰임까지 매 커밋 끌려 나온다.
+const REVIEW = {
+  kind: "REVIEW",
+  tag: "[금지 표현 의심]",
+  noun: "쓰임에 따라 사용자가 반려한 말이",
+  advice: [
+    "판단: 쓰임을 보고 걸린 말을 줄 아래 「대신」의 말로 바꾼다. 다른 뜻으로 멀쩡히 쓴 자리면 그대로 둔다.",
     "      같은 꼴이 또 걸릴 것 같으면 금지 표현 목록에서 그 행의 exclusions에 꼴을 넣는다",
     "      (고치는 순서: ~/WebstormProjects/main/ai-contexts/scripts/hooks/blocked-expressions.md).",
   ],
 };
+
+const ALL_CATEGORIES = [...CATEGORIES, GLOSS, REVIEW, LONG, BANNED];
 
 // 원본(AC `scripts/hooks/`)에서 돌든 사본(`~/.ai-contexts/`)에서 돌든 금지 표현 목록은 바로 옆에 있다.
 export const LIST_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "blocked-expressions.json");
@@ -177,7 +192,7 @@ export const MATCH_TYPES = ["PREFIX", "SUBSTRING", "SENTENCE_START", "REGEX"];
 export const SCOPES = ["PROMPT", "BOTH", "DOC"];
 export const LANES = ["ALWAYS_BANNED", "NEEDS_REVIEW"];
 
-// 행이 그 글 종류에 걸리는지. 이 훅은 프롬프트 md라 "PROMPT", write-doc 채점·커밋 메시지는 "DOC"으로 묻는다.
+// 행이 그 글 종류에 걸리는지. 이 훅은 md 커밋이라 "PROMPT", write-doc 채점·커밋 메시지는 "DOC"으로 묻는다.
 export function inScope(row, kind) {
   return row.scope === "BOTH" || row.scope === kind;
 }
@@ -237,25 +252,34 @@ export function blockedHits(rows, line) {
 // 파일 하나가 옛 위반을 많이 안고 있어도 출력이 화면을 덮지 않게 자른다.
 const MAX_REPORTS = 20;
 
-function main() {
-  const categories = [...CATEGORIES, GLOSS, BLOCKED, LONG];
-  const reports = new Map(categories.map((category) => [category.kind, []]));
+// 커밋을 막아야 하면 1, 아니면 0.
+async function main() {
+  const { blockGuide, stagedAddedLines } = await import("./commit-block.mjs");
+  const reports = new Map(ALL_CATEGORIES.map((category) => [category.kind, []]));
   const rows = loadBlockedRows().filter((row) => inScope(row, "PROMPT"));
 
   for (const file of stagedMarkdownFiles()) {
-    if (!isPromptDoc(file)) continue;
     const content = stagedContent(file);
     if (content === null) continue;
     for (const report of detectInFile(file, content, rows, stagedAddedLines(file))) {
+      if (![BANNED.kind, REVIEW.kind].includes(report.kind) && !isPromptDoc(file)) continue;
       reports.get(report.kind).push(report);
     }
   }
 
-  const found = categories.filter((category) => reports.get(category.kind).length > 0);
-  if (found.length === 0) return;
+  const warned = ALL_CATEGORIES.filter((category) => category !== BANNED && reports.get(category.kind).length > 0);
+  if (warned.length > 0) printWarnings(warned, reports);
 
+  const banned = reports.get(BANNED.kind);
+  if (banned.length === 0) return 0;
+  printReports(BANNED, banned, "이 커밋이 건드린 md");
+  for (const line of blockGuide(banned)) console.log(line);
+  return 1;
+}
+
+function printWarnings(found, reports) {
   for (const category of found) {
-    printReports(category, reports.get(category.kind), "이 커밋이 건드린 프롬프트 md");
+    printReports(category, reports.get(category.kind), "이 커밋이 건드린 md");
   }
 
   // 긴 줄 범주는 처방이 커밋을 나누는 법을 따로 말한다 — 그것만 걸렸으면 꼬리말을 찍지 않는다.
@@ -269,14 +293,14 @@ function main() {
   console.log("");
 }
 
-function printReports({ tag, noun, advice }, reports, where) {
+function printReports({ tag, noun, advice }, reports, where, max = MAX_REPORTS) {
   console.log(`${tag} ${where}에서 ${noun} 감지됐다:`);
-  for (const { file, lineNo, line, hits, notes = [] } of reports.slice(0, MAX_REPORTS)) {
+  for (const { file, lineNo, line, hits, notes = [] } of reports.slice(0, max)) {
     console.log(`  ${file}:${lineNo}: ${line}  (${hits.join(", ")})`);
     for (const note of notes) console.log(`      ${note}`);
   }
-  if (reports.length > MAX_REPORTS) {
-    console.log(`  ... 그 밖에 ${reports.length - MAX_REPORTS}건 더`);
+  if (reports.length > max) {
+    console.log(`  ... 그 밖에 ${reports.length - max}건 더`);
   }
   for (const line of advice) console.log(line);
   console.log("");
@@ -305,26 +329,6 @@ function stagedMarkdownFiles() {
     }
   }
   return files;
-}
-
-// 이 커밋에서 추가·수정한 줄 번호(스테이징된 내용 기준). `-U0` hunk 머리 `+시작,개수`에서 읽는다.
-// 못 읽으면 null을 내 전체 줄을 보게 한다 — 조용히 빈 집합을 내면 NEEDS_REVIEW가 통째로 사라진다.
-function stagedAddedLines(file) {
-  try {
-    const diff = execFileSync("git", ["diff", "--cached", "-U0", "--no-color", "-M", "--", file], {
-      encoding: "utf8",
-      maxBuffer: 1024 * 1024 * 32,
-    });
-    const added = new Set();
-    for (const m of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
-      const start = Number(m[1]);
-      const count = m[2] === undefined ? 1 : Number(m[2]);
-      for (let n = start; n < start + count; n++) added.add(n);
-    }
-    return added;
-  } catch {
-    return null;
-  }
 }
 
 // 작업 트리가 아니라 스테이징된 내용을 본다 — 커밋될 것이 판정 대상이다.
@@ -386,7 +390,6 @@ export function proseLines(content) {
 
 // `addedLines`는 이 커밋에서 추가·수정한 줄 번호다. null이면(`--report`) 모든 줄을 이 커밋 것으로 본다.
 function detectInFile(file, content, rows, addedLines = null) {
-  const reviewRows = rows.filter((row) => row.lane === "NEEDS_REVIEW");
   const bannedRows = rows.filter((row) => row.lane !== "NEEDS_REVIEW");
   const found = [];
   const bodyStart = frontmatterEnd(content);
@@ -412,19 +415,20 @@ function detectInFile(file, content, rows, addedLines = null) {
 
     const lineRows = addedLines === null || addedLines.has(lineNo) ? rows : bannedRows;
     const blocked = blockedHits(lineRows, clean);
-    if (blocked.length > 0) {
-      const matchedRows = [...new Set(blocked.map((hit) => hit.row))];
+    for (const { kind, review } of [{ kind: BANNED.kind, review: false }, { kind: REVIEW.kind, review: true }]) {
+      const laneHits = blocked.filter((hit) => (hit.row.lane === "NEEDS_REVIEW") === review);
+      if (laneHits.length === 0) continue;
       found.push({
-        kind: BLOCKED.kind,
+        kind,
         file,
         lineNo,
-        line: raw.trim(),
-        hits: blocked.map((hit) => hit.word),
-        notes: matchedRows.map((row) => {
+        line: trimmed,
+        hits: laneHits.map((hit) => hit.word),
+        notes: [...new Set(laneHits.map((hit) => hit.row))].map((row) => {
           const instead = Array.isArray(row.instead) ? row.instead.join("·") : row.instead;
           // REGEX 행의 낱말은 정규식 원문이라 읽는 사람에게 뜻이 없다. 이 줄에서 실제로 걸린 글자를 보인다.
-          const label = row.match === "REGEX" ? [...new Set(blocked.filter((hit) => hit.row === row).map((hit) => hit.word))] : row.words;
-          return `[${row.lane}] 「${label.join("·")}」 대신: ${instead} / 까닭: ${row.why}`;
+          const label = row.match === "REGEX" ? [...new Set(laneHits.filter((hit) => hit.row === row).map((hit) => hit.word))] : row.words;
+          return `「${label.join("·")}」 대신: ${instead} / 까닭: ${row.why}`;
         }),
       });
     }
@@ -434,7 +438,7 @@ function detectInFile(file, content, rows, addedLines = null) {
 }
 
 function patternsOf({ kind, patterns }) {
-  return kind === "emphasis" && repoName() !== AC_REPO ? [...patterns, CRITICAL] : patterns;
+  return kind === "EMPHASIS" && repoName() !== AC_REPO ? [...patterns, CRITICAL] : patterns;
 }
 
 // 파일 하나를 지목해 낱말을 묻는다. 작업 트리의 내용을 보고, 프롬프트 문서 범위 밖이어도 지목한
@@ -456,9 +460,9 @@ function reportFile(target) {
   const rows = loadBlockedRows().filter((row) => inScope(row, "PROMPT"));
   const found = detectInFile(target, fs.readFileSync(abs, "utf8"), rows);
   const where = target;
-  for (const category of [...CATEGORIES, GLOSS, BLOCKED, LONG]) {
+  for (const category of ALL_CATEGORIES) {
     const reports = found.filter((report) => report.kind === category.kind);
-    if (reports.length > 0) printReports(category, reports, where);
+    if (reports.length > 0) printReports(category, reports, where, category === BANNED ? Infinity : MAX_REPORTS);
   }
   if (found.length === 0) console.log(`${where} — 적중 없음.`);
 }
@@ -538,11 +542,10 @@ if (invokedDirectly) {
     if (reportAt !== -1) {
       delegateToCheckout(process.argv[reportAt + 1]);
       reportTarget(process.argv[reportAt + 1]);
-    } else main();
+    } else process.exitCode = await main();
   } catch (error) {
     console.error(`[낱말 검사 훅 내부 오류, 건너뜀] ${error.message}`);
   }
-  // 문자열만으로는 정탐이 안 갈리는 알림이라 사람의 커밋을 막으면 안 된다 — 검사(main)는 늘 0이다.
-  // 사람이 부른 `--report`가 파일을 못 찾았을 때만 그 실패가 그대로 나간다.
-  process.exit(process.exitCode ?? 0);
+  // 커밋 훅은 ALWAYS_BANNED 금지 표현이 있을 때만 1이다. 나머지 범주는 문자열만으로 정탐이 안 갈려 경고만 하고,
+  // 검사기 고장은 모든 레포의 커밋을 막으므로 통과시킨다. `--report`는 파일을 못 찾았을 때만 1이다.
 }
