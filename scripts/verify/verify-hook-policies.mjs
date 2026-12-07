@@ -1291,9 +1291,9 @@ const tierBranchCases = (repos) => PROTECTED_BRANCHES.flatMap((b) => [
   [
     'check-git-push-policy.mjs',
     `git -C ${repos['ai-contexts']} push origin unit/x:${b}`,
-    'deny',
-    `승인 등급은 ${b} push 차단`,
-    { reasonIncludes: ['ai-contexts', `${b} 보호 브랜치`, 'unit/x', '사용자가 합니다'] },
+    'ask',
+    `승인 등급은 ${b} push 승인 창`,
+    { reasonIncludes: ['ai-contexts', `${b} 보호 브랜치`, 'unit/x'] },
   ],
   [
     'check-git-merge-policy.mjs',
@@ -1331,21 +1331,31 @@ const freeRepoCases = (repos) => {
   ['check-git-reset-policy.mjs', `git -C ${free} reset --hard`, 'pass', 'FREE 레포는 reset --hard도 통과'],
   ['check-git-push-policy.mjs', `cd ${free} && gh pr merge 3 --squash`, 'pass', 'FREE 레포는 gh pr merge도 통과'],
 
-  // 승인·PR 전용 — 작업 브랜치 push는 통과, 보호 브랜치 push는 refspec 모양과 무관하게 차단.
+  // 승인·PR 전용 — 작업 브랜치 push는 통과, 보호 브랜치 push는 refspec 모양과 무관하게 승인 창(승인)·차단(PR 전용).
   ['check-git-push-policy.mjs', `git -C ${gated} push origin unit/x`, 'pass', '승인 등급도 작업 브랜치 push는 통과'],
   ['check-git-push-policy.mjs', `git -C ${prOnly} push -u origin unit/x`, 'pass', 'PR 전용도 작업 브랜치 push는 통과'],
-  ['check-git-push-policy.mjs', `git -C ${gated} push`, 'deny', 'refspec 없으면 현재 브랜치(main)가 대상이라 차단'],
+  ['check-git-push-policy.mjs', `git -C ${gated} push`, 'ask', 'refspec 없으면 현재 브랜치(main)가 대상이라 승인 창'],
   [
     'check-git-push-policy.mjs',
     `git -C ${gated} push origin main`,
-    'deny',
+    'ask',
     '콜론 없는 refspec은 같은 이름의 로컬 브랜치가 들어간다',
     { reasonIncludes: ['main 보호 브랜치에 main을(를)'] },
   ],
-  ['check-git-push-policy.mjs', `git -C ${gated} push -o ci.skip origin unit/x:master`, 'deny', '-o의 값을 원격 이름으로 읽지 않는다'],
+  ['check-git-push-policy.mjs', `git -C ${gated} push -o ci.skip origin unit/x:master`, 'ask', '-o의 값을 원격 이름으로 읽지 않는다'],
   ['check-git-push-policy.mjs', `git -C ${gated} push origin +unit/x:master`, 'deny', '강제 표시 +가 붙어도 보호 브랜치로 읽는다'],
   ['check-git-push-policy.mjs', `git -C ${prOnly} push origin +master`, 'deny', '콜론 없는 refspec의 +도 벗긴다'],
   ['check-git-push-policy.mjs', `git -C ${gated} push --all origin`, 'deny', '--all은 보호 브랜치까지 함께 민다'],
+  ['check-git-push-policy.mjs', `git -C ${gated} push --mirror origin`, 'deny', '승인 등급도 보호 브랜치 --mirror는 차단'],
+  ['check-git-push-policy.mjs', `git -C ${gated} push --force origin main`, 'deny', '승인 등급도 보호 브랜치 --force는 차단'],
+  ['check-git-push-policy.mjs', `git -C ${gated} push --force-with-lease origin main`, 'deny', '승인 등급도 보호 브랜치 --force-with-lease는 차단'],
+  ['check-git-push-policy.mjs', `git -C ${gated} push -uf origin main`, 'deny', '승인 등급도 보호 브랜치 묶은 -f는 차단'],
+  ['check-git-push-policy.mjs', `git -C ${gated} push origin --delete main`, 'deny', '승인 등급도 보호 브랜치 --delete는 차단'],
+  ['check-git-push-policy.mjs', `git -C ${gated} push -d origin main`, 'deny', '승인 등급도 보호 브랜치 -d는 차단'],
+  ['check-git-push-policy.mjs', `git -C ${gated} push origin :main`, 'deny', '승인 등급도 보호 브랜치 빈 소스 refspec 삭제는 차단'],
+  ['check-git-push-policy.mjs', `git -C ${gated} push -u origin main`, 'ask', '-u는 강제·삭제가 아니라 승인 창'],
+  ['check-git-push-policy.mjs', `git -C ${gated} push origin main`, 'deny', '서브에이전트의 보호 브랜치 push는 승인 창 대신 거부', { agentId: 'zz-probe', reasonIncludes: ['메인에 보고'] }],
+  ['check-git-push-policy.mjs', `git -C ${gated} push origin main && git -C ${prOnly} push origin main`, 'deny', '승인 대상 뒤에 차단 대상이 섞이면 차단이 이긴다'],
 
   // 첫 push 예외 — 원격에 그 브랜치가 없을 때만. 빈 레포에는 PR을 받을 base가 없다.
   ['check-git-push-policy.mjs', `git -C ${repos['client-fresh']} push -u origin master`, 'pass', 'PR 전용이어도 원격에 master가 없으면 첫 push 통과'],
@@ -1353,7 +1363,7 @@ const freeRepoCases = (repos) => {
   ['check-git-push-policy.mjs', `git -C ${repos['client-seeded']} push origin unit/x:release`, 'deny', '원격에 다른 브랜치가 있으면 없는 보호 브랜치를 새로 만들지 못한다'],
   ['check-git-push-policy.mjs', `git -C ${prOnly} push -u origin master`, 'deny', '원격을 조회 못 하면 첫 push로 보지 않는다'],
 
-  // gh로 원격 PR 머지 — push와 같이 친다.
+  // gh로 원격 PR 머지 — FREE가 아니면 차단한다.
   ['check-git-push-policy.mjs', `cd ${gated} && gh pr merge 3 --squash`, 'deny', '승인 등급은 gh pr merge 차단', { reasonIncludes: ['ai-contexts', 'gh'] }],
   ['check-git-push-policy.mjs', `cd ${prOnly} && gh pr merge 3`, 'deny', 'PR 전용은 gh pr merge 차단', { reasonIncludes: ['some-client'] }],
   ['check-git-push-policy.mjs', `gh pr merge 3 -R developer-choi/ai-contexts`, 'deny', '-R로 레포를 적으면 그 이름으로 판정'],
@@ -1439,8 +1449,8 @@ const freeRepoCases = (repos) => {
     { reasonIncludes: ['레포 이름 미확인'] },
   ],
 
-  // 한 명령에 승인 대상(merge)과 차단 대상(push)이 섞이면 push 훅이 차단한다 — 훅 사이에서는 deny가 ask를 이긴다.
-  ['check-git-push-policy.mjs', `git -C ${gated} merge feature && git -C ${gated} push origin main`, 'deny', 'merge 승인 대상과 섞인 push도 차단'],
+  // 한 명령에 merge와 push가 섞이면 두 훅이 각각 승인을 요구한다.
+  ['check-git-push-policy.mjs', `git -C ${gated} merge feature && git -C ${gated} push origin main`, 'ask', 'merge 승인 대상과 섞인 push도 승인 창'],
 
   // reset은 승인·PR 전용 모두 --soft만.
   ['check-git-reset-policy.mjs', `git -C ${prOnly} reset --hard`, 'deny', 'PR 전용은 reset --hard 차단'],
@@ -1448,24 +1458,24 @@ const freeRepoCases = (repos) => {
   ['check-git-reset-policy.mjs', `git -C ${prOnly} reset --soft HEAD~1`, 'pass', 'PR 전용도 reset --soft는 통과'],
 
   // 폴더를 옮긴 뒤의 git — 호출마다 그 시점의 폴더로 판정한다(사유는 git-command-parser.mjs의 trackFolder 주석).
-  ['check-git-push-policy.mjs', `pushd ${gated} && git push origin unit/x:master`, 'deny', 'pushd로 옮긴 승인 레포의 보호 브랜치 push 차단', { sessionCwd: free }],
-  ['check-git-push-policy.mjs', `Set-Location ${gated}; git push origin unit/x:master`, 'deny', 'Set-Location으로 옮겨도 차단', { sessionCwd: free }],
+  ['check-git-push-policy.mjs', `pushd ${gated} && git push origin unit/x:master`, 'ask', 'pushd로 옮긴 승인 레포의 보호 브랜치 push는 승인 창', { sessionCwd: free }],
+  ['check-git-push-policy.mjs', `Set-Location ${gated}; git push origin unit/x:master`, 'ask', 'Set-Location으로 옮겨도 승인 창', { sessionCwd: free }],
   ['check-git-push-policy.mjs', `Set-Location -Path "${prOnly}"; git push origin unit/x:master`, 'deny', '-Path·따옴표로 넘겨도 차단', { sessionCwd: free }],
-  ['check-git-push-policy.mjs', `sl ${gated}; git push origin unit/x:master`, 'deny', 'sl 별칭도 차단', { sessionCwd: free }],
+  ['check-git-push-policy.mjs', `sl ${gated}; git push origin unit/x:master`, 'ask', 'sl 별칭도 승인 창', { sessionCwd: free }],
   ['check-git-push-policy.mjs', `pushd ${gated} && gh pr merge 3 --squash`, 'deny', 'pushd 뒤 gh pr merge도 옮긴 레포로 판정', { sessionCwd: free }],
   ['check-git-reset-policy.mjs', `pushd ${prOnly} && git reset --hard`, 'deny', 'pushd로 옮긴 PR 전용 레포의 reset --hard 차단', { sessionCwd: free }],
   ['check-git-reset-policy.mjs', `Set-Location ${gated}; git reset --hard`, 'deny', 'Set-Location으로 옮긴 승인 레포의 reset --hard 차단', { sessionCwd: free }],
   ['check-git-merge-policy.mjs', `Set-Location ${prOnly}; git merge feature`, 'deny', '머지 훅도 Set-Location을 읽는다', { sessionCwd: free }],
-  ['check-git-push-policy.mjs', 'cd ../ai-contexts && git push origin unit/x:master', 'deny', '상대 경로는 세션 폴더 기준으로 푼다', { sessionCwd: free }],
+  ['check-git-push-policy.mjs', 'cd ../ai-contexts && git push origin unit/x:master', 'ask', '상대 경로는 세션 폴더 기준으로 푼다', { sessionCwd: free }],
   // git 뒤의 이동·되돌아온 이동은 그 git의 폴더가 아니다 — 명령 전체에서 폴더 하나만 뽑으면 FREE 면제를 탄다.
-  ['check-git-push-policy.mjs', `git push origin unit/x:master\nSet-Location ${free}`, 'deny', 'git 뒤의 이동은 그 git의 폴더가 아니다', { sessionCwd: gated }],
-  ['check-git-push-policy.mjs', `pushd ${free}\npopd\ngit push origin unit/x:master`, 'deny', 'popd로 돌아온 뒤의 git은 세션 폴더', { sessionCwd: gated }],
+  ['check-git-push-policy.mjs', `git push origin unit/x:master\nSet-Location ${free}`, 'ask', 'git 뒤의 이동은 그 git의 폴더가 아니다', { sessionCwd: gated }],
+  ['check-git-push-policy.mjs', `pushd ${free}\npopd\ngit push origin unit/x:master`, 'ask', 'popd로 돌아온 뒤의 git은 세션 폴더', { sessionCwd: gated }],
   ['check-git-reset-policy.mjs', `git reset --hard; Set-Location ${free}`, 'deny', 'reset 뒤의 이동도 면제 근거가 아니다', { sessionCwd: gated }],
   ['check-git-reset-policy.mjs', 'cd - && git reset --hard', 'deny', '옮긴 폴더를 못 정하면 면제하지 않는다', { sessionCwd: free }],  // 반대 방향 — 과차단이 없는지. 승인 레포 세션에서 FREE 레포로 옮기면 면제된다.
   ['check-git-push-policy.mjs', `Set-Location ${free}; git push origin unit/x:main`, 'pass', 'FREE 레포로 옮긴 push는 통과', { sessionCwd: gated }],
   ['check-git-reset-policy.mjs', `pushd ${free} && git reset --hard`, 'pass', 'FREE 레포로 옮긴 reset --hard는 통과', { sessionCwd: gated }],
 
-  // 승인 등급 — 머지만 승인 창, 나머지는 차단 유지. 승인 창 사유에 레포·대상 브랜치·들어갈 브랜치가 보여야 한다.
+  // 승인 등급 — 머지는 승인 창, rebase 등 나머지는 차단 유지. 승인 창 사유에 레포·대상 브랜치·들어갈 브랜치가 보여야 한다.
   [
     'check-git-merge-policy.mjs',
     `git -C ${gated} merge feature`,
@@ -1588,7 +1598,7 @@ const freeRepoCases = (repos) => {
   ['check-git-merge-policy.mjs', `git -C ${gated} pull origin main 2>&1 | tail -3`, 'pass', '리다이렉션이 붙어도 같은 브랜치 pull은 통과'],
   ['check-git-merge-policy.mjs', `git -C ${gated} pull origin main > out.txt`, 'pass', '파일 리다이렉션 대상도 브랜치로 읽지 않는다'],
   ['check-git-merge-policy.mjs', `git -C ${gated} pull origin feature 2>&1`, 'deny', '리다이렉션이 붙어도 다른 브랜치 pull은 차단'],
-  ['check-git-push-policy.mjs', `git -C ${gated} push origin unit/x:main 2>&1`, 'deny', '리다이렉션이 붙어도 보호 브랜치 push는 차단'],
+  ['check-git-push-policy.mjs', `git -C ${gated} push origin unit/x:main 2>&1`, 'ask', '리다이렉션이 붙어도 보호 브랜치 push는 승인 창'],
   [
     'check-git-merge-policy.mjs',
     `git -C ${gated} merge feature && git -C ${gated} rebase feature`,
@@ -1638,7 +1648,7 @@ const freeRepoCases = (repos) => {
   ['check-git-merge-policy.mjs', `V="${free}"; git -C "$V" merge feature`, 'pass', '같은 명령에서 대입한 변수 경로는 풀어서 등급 판정'],
   ['check-git-push-policy.mjs', `P=${free}; git -C $P push origin main`, 'pass', '변수 경로 FREE 레포는 보호 브랜치 push도 통과'],
   ['check-git-push-policy.mjs', `$P = '${free}'; git -C $P push origin main`, 'pass', 'PowerShell 대입도 풀어서 등급 판정'],
-  ['check-git-push-policy.mjs', `P=${gated}; git -C \${P} push origin main`, 'deny', '변수 경로여도 승인 등급은 push 차단'],
+  ['check-git-push-policy.mjs', `P=${gated}; git -C \${P} push origin main`, 'ask', '변수 경로여도 승인 등급은 push 승인 창'],
   // 풀 수 없는 변수(미정의·명령 치환)는 폴더를 못 정한 것으로 남는다 — FREE 레포도 예외가 아니다.
   ['check-git-merge-policy.mjs', `git -C "$UNSET_V" merge feature`, 'deny', '미정의 변수 경로는 면제되지 않는다'],
   ['check-git-merge-policy.mjs', `V=$(echo ${free}); git -C "$V" merge feature`, 'deny', '명령 치환 값은 풀지 않아 면제되지 않는다'],

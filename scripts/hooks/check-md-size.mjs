@@ -341,7 +341,7 @@ function effectiveMd(exclude) {
   return entries;
 }
 
-// 머지가 들어가는 쪽. 승인 등급 레포는 로컬 기본 브랜치가 origin보다 앞서 있으므로(push는 사람이 한다)
+// 머지가 들어가는 쪽. 승인 등급 레포는 로컬 기본 브랜치가 origin보다 앞서 있으므로(push는 사용자 승인을 거친다)
 // 로컬 브랜치를 먼저 보고, 로컬에 없을 때만 원격 참조를 쓴다.
 function defaultTip() {
   const remote = gitOut(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]); // origin/main

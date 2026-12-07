@@ -4,8 +4,8 @@ import { normalizeCwd } from "./git-command-parser.mjs";
 // 레포마다 보호 브랜치(master·main·develop·release)를 얼마나 막을지 세 등급으로 가른다.
 //
 //   "free"           — 사용자가 자기 것만 담아 자유롭게 쓰는 곳. 머지·푸시·reset 정책을 통째로 걷는다.
-//   "approval-gated" — 사용자 레포지만 결과물이 남는 곳. 보호 브랜치 머지는 승인 창, push는 차단 —
-//                      로컬 머지는 되돌릴 수 있지만 push는 밖으로 나가므로 사용자가 리뷰한 뒤 직접 민다.
+//   "approval-gated" — 사용자 레포지만 결과물이 남는 곳. 보호 브랜치 머지·push 모두 승인 창.
+//                      되돌리기 어려운 push(강제·브랜치 삭제·--all·--mirror)와 gh PR 머지는 차단.
 //   "pr-only"        — 위 두 목록 밖 전부(실무·채용 과제·포트폴리오 등). 보호 브랜치 머지·push 모두 차단,
 //                      작업 브랜치 push와 PR만 된다. 채용 레포는 PR 이력이 평가 대상이다.
 //                      plan-for-myself는 사용자 레포지만 포트폴리오로 PR 이력을 보여 주므로 여기 둔다.

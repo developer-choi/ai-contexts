@@ -9,13 +9,13 @@ import {
   splitSegments,
   tokenize,
 } from "./git-command-parser.mjs";
-import { deny, getCommand, getCwd, lacksTidyLine, readPayload, tidyRequest } from "./hook-utils.mjs";
+import { ask, deny, getCommand, getCwd, lacksTidyLine, readPayload, tidyRequest } from "./hook-utils.mjs";
 
-// 보호 브랜치 push는 레포 등급(repo-tiers.mjs)으로 가른다. FREE는 통과, 승인·PR 전용은 차단 —
-// 승인 창을 두지 않는다. push는 밖으로 나가 되돌리기 어려우니 사용자가 리뷰한 뒤 직접 민다.
-// 원격 PR 머지(gh pr merge·gh api)도 원격 보호 브랜치를 바로 바꾸므로 같은 기준으로 여기서 막는다.
+// 보호 브랜치 push는 레포 등급(repo-tiers.mjs)으로 가른다. FREE는 통과, 승인 등급은 승인 창(ask), PR 전용은 차단.
+// 승인 등급이어도 되돌리기 어려운 push(강제·브랜치 삭제·--all·--mirror)는 차단한다.
+// 원격 PR 머지(gh pr merge·gh api)는 FREE가 아니면 여기서 막는다.
 const PUSH_TAIL = {
-  "approval-gated": "승인 등급 레포는 push를 사용자가 합니다.",
+  "approval-gated": "승인 등급 레포도 강제 push·브랜치 삭제·--all·--mirror는 사용자가 합니다.",
   "pr-only": "PR 전용 레포는 작업 브랜치를 push하고 PR을 엽니다.",
 };
 
@@ -45,7 +45,7 @@ for (const { repo, moveCwd } of ghMerges) {
   const tier = repo ? tierOfRepoName(repo) : repoTier(where);
   if (tier !== "free") {
     deny(
-      `${name || "(레포 이름 미확인)"}의 PR을 gh로 머지하려 했습니다 — 원격 보호 브랜치를 바로 바꾸므로 push와 같이 막습니다. ` +
+      `${name || "(레포 이름 미확인)"}의 PR을 gh로 머지하려 했습니다 — 원격 보호 브랜치를 바로 바꾸므로 막습니다. ` +
         "FREE 등급이 아닌 레포의 PR 머지는 사용자가 합니다.",
     );
   }
@@ -70,15 +70,19 @@ if (forcePushPresent && findHistoryRewrites(cmd).length > 0) {
 
 const protectedBranches = /^(master|main|develop|release)$/;
 
+// 승인 창은 모든 호출을 다 본 뒤에 띄운다 — ask()는 그 자리에서 종료하므로, 같은 명령 뒤쪽의 차단
+// 대상이 승인 창 한 번에 묻혀 함께 실행되지 않게 한다.
+const approvals = [];
+
 for (const inv of pushInvocations) {
   if (inv.args.includes("--no-verify")) {
     deny("--no-verify 금지. pre-push hook을 우회하지 마세요.");
   }
 
-  const invCwd = inv.cwd;
+  const invCwd = inv.cwd || sessionCwd;
   const gitOpts = invCwd ? { encoding: "utf8", cwd: invCwd } : { encoding: "utf8" };
   const gitOptsQuiet = { ...gitOpts, stdio: "pipe" };
-  const tier = repoTier(invCwd || getCwd(payload));
+  const tier = repoTier(invCwd);
 
   let branch;
   try {
@@ -90,14 +94,17 @@ for (const inv of pushInvocations) {
   const targetBranch = extractPushTargetBranch(inv.args) || branch;
 
   if (tier !== "free") {
-    const repo = originRepoName(invCwd || getCwd(payload)) || "(레포 이름 미확인)";
+    const repo = originRepoName(invCwd) || "(레포 이름 미확인)";
     // --all·--mirror는 refspec 없이 보호 브랜치까지 함께 민다.
     if (inv.args.some((t) => t === "--all" || t === "--mirror")) {
       deny(`${repo}의 모든 브랜치를 push하려 했습니다(보호 브랜치 포함) — ${PUSH_TAIL[tier]}`);
     }
     if (protectedBranches.test(targetBranch) && !isFirstPush(inv.args, gitOptsQuiet)) {
       const source = extractPushSource(inv.args, branch);
-      deny(`${repo}의 ${targetBranch} 보호 브랜치에 ${source}을(를) push하려 했습니다 — ${PUSH_TAIL[tier]}`);
+      if (tier === "pr-only" || isHardToUndo(inv.args)) {
+        deny(`${repo}의 ${targetBranch} 보호 브랜치에 ${source}을(를) push하려 했습니다 — ${PUSH_TAIL[tier]}`);
+      }
+      approvals.push(`${repo}의 ${targetBranch} 보호 브랜치에 ${source}을(를) push합니다.`);
     }
   }
 
@@ -134,6 +141,8 @@ for (const inv of pushInvocations) {
     }
   }
 }
+
+if (approvals.length > 0) ask(approvals.join(" / "));
 
 // PR에 들어갈 커밋 목록(오래된 것부터). base가 없으면 원격 기본 브랜치, head가 없으면 지금 브랜치다.
 // 못 읽으면 그렇다고 적는다 — 목록은 안내일 뿐이라 이것 때문에 통과시키지 않는다.
@@ -186,6 +195,14 @@ function pushPositionals(args) {
     else if (!t.startsWith("-")) out.push(t);
   }
   return out;
+}
+
+// 강제 push(옵션·`+` refspec)나 브랜치 삭제(옵션·`:dst` refspec)인가. 묶은 짧은 옵션(`-uf`)도 본다.
+function isHardToUndo(args) {
+  return (
+    args.some((t) => /^--(force|delete|prune)/.test(t) || /^-[a-z]*[fd]/.test(t)) ||
+    pushPositionals(args).slice(1).some((ref) => /^\+|^:./.test(ref))
+  );
 }
 
 // 원격에 브랜치가 하나도 없으면 첫 push다 — 빈 레포에는 PR을 받을 base가 없어 보호 브랜치에 바로 민다.
