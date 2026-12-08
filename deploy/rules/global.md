@@ -58,6 +58,7 @@
 ### 프로젝트 약어
 - 기본 경로: `~/WebstormProjects/main/`
 - AC = ai-contexts
+- CW = company-wiki
 - DP = dsa-playground
 - KA = knowledge-archive
 - MP = monorepo-playground

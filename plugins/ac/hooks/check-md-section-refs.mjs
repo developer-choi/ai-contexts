@@ -144,6 +144,10 @@ const PATH_PROSE_REF = new RegExp(
 // 그 약어로 부른 인용을 **못 볼 뿐** 엉뚱한 레포로 풀지는 않는다 — 재현율만 떨어지고 오탐은 안 생긴다.
 const REPO_ALIASES = {
   ac: "ai-contexts",
+  ap: "assignment-playground",
+  cw: "company-wiki",
+  dc: "developer-choi",
+  dp: "dsa-playground",
   ka: "knowledge-archive",
   mp: "monorepo-playground",
   pfm: "plan-for-myself",
