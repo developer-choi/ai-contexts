@@ -16,7 +16,7 @@ import { normalizeCwd } from "./git-command-parser.mjs";
 // 등급과 무관한 것: 파일 단위 커밋 강제(check-git-staging-policy·check-git-commit-policy).
 // 그건 브랜치 정책이 아니라 "내가 안 건드린 변경이 딸려 들어가는 것"을 막는 장치라,
 // 레포가 누구 것이든 같은 사고가 난다. 여기서 갈라주지 않는다.
-const FREE_REPOS = new Set(["private-playground", "test-playground", "backlog", "finance-os"]);
+const FREE_REPOS = new Set(["private-playground", "test-playground", "backlog", "finance-os", "company-wiki"]);
 const APPROVAL_GATED_REPOS = new Set([
   "ai-contexts",
   "knowledge-archive",
