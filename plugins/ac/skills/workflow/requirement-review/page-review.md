@@ -1,6 +1,6 @@
 # 페이지 리뷰 step
 
-받은 자료를 페이지 하나씩 열어, 기획과 디자인을 함께 따져 page.md·global.md에 남긴다.
+받은 자료를 페이지 하나씩 열어, 기획과 디자인을 함께 검토해 page.md·global.md에 남긴다.
 
 ## 준비
 
@@ -8,11 +8,11 @@
 
 1. 원본을 확인한다. 아래 둘은 원본이 다르다.
    - **마크업 시안 (개인 모드)**: `background/retained/mockup/`과 `background/retained/spec.md`(있으면)가 기획·디자인 원본이다.
-   - **기존 코드 (코드 대용)**: `background/retained/code-target.md`가 있으면 그 파일이 적은 기존 구현 코드를 기획·디자인 자료 대신 쓰고, 체크리스트를 코드에 대입해 현재 동작을 역산한다.
+   - **기존 코드 (코드 대용)**: `background/retained/code-target.md`가 있으면 그 파일이 적은 기존 구현 코드를 기획·디자인 자료 대신 사용하고, 체크리스트를 코드에 대입해 현재 동작을 역산한다.
      대상 코드는 메인이 읽지 않고, 리뷰 동안 코드 읽기 팀원(`workflow-code-reader`) 하나에 맡긴다. 이미 떠 있으면 이어 쓴다([team-agent](../../../contexts/team-agent.md#claude-code)).
-2. 루프 대상 페이지와 페이지마다 페이지 유형·놓을 체크리스트를 수집된 자료에서 뽑아 사용자에게 확인받는다. 코드 대용이면 팀원에게서 대상 코드의 라우트·화면 목록과, 페이지마다 페이지 유형과 동작 로직·화면 마크업 중 무엇이 있는지를 받아 그것으로 뽑는다. 체크리스트는 아래에서 고른다.
-   - 기획 — 화면이 어떻게 동작하나(URL·뒤로가기, 상태 전이, API, 에러·권한): [planning/checklist/](planning/checklist/)
-   - 디자인 — 화면이 어떻게 생겼나(크기·줄바꿈, 로딩·빈 상태 화면, 반응형): [design/checklist/](design/checklist/). 컴포넌트 체크리스트는 그 페이지에서 새로 만들 컴포넌트(코드 대용이면 그 페이지의 컴포넌트 전부)에 놓는다.
+2. 루프 대상 페이지와 페이지마다 페이지 유형·놓을 체크리스트를 수집된 자료에서 뽑아 사용자에게 확인받는다. 코드 대용이면 팀원에게서 대상 코드의 라우트·화면 목록과, 페이지마다 페이지 유형과 동작 로직·화면 마크업 중 무엇이 있는지를 받아 그것으로 뽑는다. 체크리스트는 아래에서 선택한다.
+   - 기획: 화면이 어떻게 동작하나(URL·뒤로가기, 상태 전이, API, 에러·권한): [planning/checklist/](planning/checklist/)
+   - 디자인: 화면이 어떻게 생겼나(크기·줄바꿈, 로딩·빈 상태 화면, 반응형): [design/checklist/](design/checklist/). 컴포넌트 체크리스트는 그 페이지에서 새로 만들 컴포넌트(코드 대용이면 그 페이지의 컴포넌트 전부)에 놓는다.
    - 페이지 유형에 맞는 [page-type/](page-type/)
 3. `/plan/background/consumable/global.md`와 루프 대상 페이지마다 `/plan/background/consumable/page-{영문 슬러그}.md`를 만든다. 담을 내용은 [output-template.md](output-template.md)다.
    page.md의 위치·이동은 [conventions/plan-folder.md](../conventions/plan-folder.md)를 따른다.
@@ -24,7 +24,7 @@
 
 ### 1. 자료 참조
 
-requirement 「자료 받기」가 `background/`에 수집한 자료를 참조한다. figma URL·캡처의 저장 위치와 재요청은 [피그마 URL·캡처 캐싱](../conventions/plan-folder.md#피그마-url캡처-캐싱)을 따른다. 현재 리뷰 대상과 관련 없어 보이는 자료가 있으면 사용자에게 알린다.
+requirement "자료 받기"가 `background/`에 수집한 자료를 참조한다. figma URL·캡처의 저장 위치와 재요청은 [피그마 URL·캡처 캐싱](../conventions/plan-folder.md#피그마-url캡처-캐싱)을 따른다. 현재 리뷰 대상과 관련 없어 보이는 자료가 있으면 사용자에게 알린다.
 
 ### 2. 같이 분석
 
@@ -61,7 +61,7 @@ page.md를 쓴 세션은 직접 대조하지 않는다. page.md·global.md(채�
 점검은 메인이 하지 않고 일회성 서브에이전트에 맡긴다. `node ${CLAUDE_SKILL_DIR}/scripts/plan-folder.mjs requirement-files <plan 루트>`가 낸 산출물 경로(기획 체크리스트를 놓았으면 [cross-page.md](planning/cross-page.md)도)를 넘겨, 페이지끼리 어긋난 곳, 공통화 후보, 남은 미확정·질문을 찾게 한다.
 결과는 근거 `파일:줄`과 원문 줄을 붙여 돌려받아, 메인은 page.md를 다시 열지 않고 그 줄로 판단한다.
 
-1. 결과를 사용자에게 알리고, 공통화 후보는 올릴지 정한다. 올리면 global.md(채용과제 분석 산출물이 다루는 것은 그 문서)에, 한 페이지에서만 쓰이면 그 page.md에 둔다. 여러 페이지가 공유하는 레이아웃이면 `/plan/background/consumable/layout.md`를 만들지 정한다.
+1. 결과를 사용자에게 알리고, 공통화 후보는 올릴지 정한다. 올리면 global.md(채용과제 분석 산출물이 담는 것은 그 문서)에, 한 페이지에서만 쓰이면 그 page.md에 둔다. 여러 페이지가 공유하는 레이아웃이면 `/plan/background/consumable/layout.md`를 만들지 정한다.
 2. 남은 미확정은 사용자와 정해 확정하거나 질문으로 돌리고, 여러 페이지에 걸친 질문은 global.md에 모은다.
 
 AI가 global.md와 만들기로 한 layout.md의 빈 곳을 채운다. 사용자가 리뷰한다.
