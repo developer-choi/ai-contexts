@@ -2,7 +2,6 @@
 
 ## 리뷰어
 
-리뷰어는 [screen-review](../screen-review/SKILL.md#리뷰어)가 role = 디자이너로 띄운다.
 웹은 제약 없이 예쁜 초안을 만들고 QA가 그 위에서 깎아 나간다.
 
 ## 절차
