@@ -12,7 +12,7 @@
      대상 코드는 메인이 읽지 않고, 리뷰 동안 코드 읽기 팀원(`workflow-code-reader`) 하나에 맡긴다. 이미 떠 있으면 이어 쓴다([team-agent](../../../contexts/team-agent.md#claude-code)).
 2. 루프 대상 페이지와 페이지마다 페이지 유형·놓을 체크리스트를 수집된 자료에서 뽑아 사용자에게 확인받는다. 코드 대용이면 팀원에게서 대상 코드의 라우트·화면 목록과, 페이지마다 페이지 유형과 동작 로직·화면 마크업 중 무엇이 있는지를 받아 그것으로 뽑는다. 체크리스트는 아래에서 선택한다.
    - 기획: 화면이 어떻게 동작하나(URL·뒤로가기, 상태 전이, API, 에러·권한): [planning/checklist/](planning/checklist/)
-   - 디자인: 화면이 어떻게 생겼나(크기·줄바꿈, 로딩·빈 상태 화면, 반응형): [design/checklist/](design/checklist/). 컴포넌트 체크리스트는 그 페이지에서 새로 만들 컴포넌트(코드 대용이면 그 페이지의 컴포넌트 전부)에 놓는다.
+   - 디자인: 구현하려면 시안에서 무엇을 알아내 적어야 하나(크기·줄바꿈 정책, 변형, 로딩·에러·빈 상태 화면, 반응형): [design/checklist/](design/checklist/). 컴포넌트 체크리스트는 그 페이지에서 새로 만들 컴포넌트(코드 대용이면 그 페이지의 컴포넌트 전부)에 놓는다.
    - 페이지 유형에 맞는 [page-type/](page-type/)
 3. `/plan/background/consumable/global.md`와 루프 대상 페이지마다 `/plan/background/consumable/page-{영문 슬러그}.md`를 만든다. 담을 내용은 [output-template.md](output-template.md)다.
    page.md의 위치·이동은 [conventions/plan-folder.md](../conventions/plan-folder.md)를 따른다.
@@ -36,7 +36,7 @@ requirement "자료 받기"가 `background/`에 수집한 자료를 참조한다
    - 미확정으로 둔 것
    - 모호하거나 빠진 정의, 엣지케이스, (있으면) UX 대안
    - 자료끼리, 또는 이미 적힌 page.md와 자료가 어긋나는 곳
-   - 디자인 시안이 있으면, 시안이 디자인 스탠다드([글자와 데이터](../../../contexts/design-standards/text.md), [배치와 조작](../../../contexts/design-standards/layout.md))를 어긴 곳
+   - 디자인 시안이 있으면, 시안이 디자인 스탠다드([글자와 데이터](../../../contexts/design-standards/text.md), [배치와 조작](../../../contexts/design-standards/layout.md), [상태 화면](../../../contexts/design-standards/states.md))를 어긴 곳
 
 ### 3. 논의
 

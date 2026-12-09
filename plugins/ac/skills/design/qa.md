@@ -6,6 +6,7 @@
 |---|---|
 | `qa-text` | [글자와 데이터](../../contexts/design-standards/text.md) |
 | `qa-layout` | [배치와 조작](../../contexts/design-standards/layout.md) |
+| `qa-states` | [상태 화면](../../contexts/design-standards/states.md) |
 
 디자인 스탠다드는 주제별 리뷰어에게만 준다. 웹은 제약 없이 예쁜 초안을 만들고 QA가 그 위에서 깎아 나간다. QA 디자이너는 스탠다드에 없는 문제를 찾는다.
 
