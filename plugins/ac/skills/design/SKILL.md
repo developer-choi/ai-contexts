@@ -19,7 +19,7 @@ description: 작업 중인 레포의 화면 디자인과 마크업을 claude.ai/
 |---|---|
 | CLI | 이 스킬을 돌리는 이 세션. 세션을 열고, 말을 나르고, QA를 돌리고, 결과를 보고한다 |
 | 웹 | 디자인·마크업을 하는 claude.ai/code 세션. CLI가 크롬 탭으로 조작한다 |
-| QA 리뷰어 | 디자인 QA에서 화면을 보는 팀원. 구성은 [qa.md](qa.md#리뷰어) |
+| QA 리뷰어 | 디자인 QA에서 화면을 보는 팀원. 구성은 [screen-review](../screen-review/SKILL.md#리뷰어)의 role = 디자이너 |
 
 코드는 웹만 고친다. 웹이 만든 `claude/...` 브랜치 하나를 끝까지 같이 사용한다.
 
