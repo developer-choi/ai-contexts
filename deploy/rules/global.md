@@ -56,17 +56,20 @@
 ## 프로젝트 설정
 
 ### 프로젝트 약어
-- 기본 경로: `~/WebstormProjects/main/`
-- AC = ai-contexts
-- CW = company-wiki
-- DP = dsa-playground
-- KA = knowledge-archive
-- MP = monorepo-playground
-- PFM = plan-for-myself
-- DC = developer-choi (`~/WebstormProjects/my-else/developer-choi`)
-- PP = private-playground
-- TP = test-playground
-- AP = assignment-playground (`~/WebstormProjects/recruitment/assignment-playground`)
+- 내 레포
+  - 기본 경로: `~/WebstormProjects/main/`
+  - AC = ai-contexts
+  - CW = company-wiki (내가 개인적으로 필기하는 TD 레포 필기)
+  - DP = dsa-playground
+  - KA = knowledge-archive
+  - MP = monorepo-playground
+  - PFM = plan-for-myself
+  - DC = developer-choi (`~/WebstormProjects/my-else/developer-choi`)
+  - PP = private-playground
+  - TP = test-playground
+  - AP = assignment-playground (`~/WebstormProjects/recruitment/assignment-playground`)
+- 회사 레포
+  - TD = tokenable-dev (`~/WebstormProjects/company/tokenable-dev`)
 
 ## 상황별 참고 문서
 

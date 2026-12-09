@@ -152,6 +152,7 @@ const REPO_ALIASES = {
   mp: "monorepo-playground",
   pfm: "plan-for-myself",
   pp: "private-playground",
+  td: "tokenable-dev",
   tp: "test-playground",
   백로그: "backlog",
 };
