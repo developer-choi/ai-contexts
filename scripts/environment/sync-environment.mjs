@@ -271,8 +271,8 @@ function syncCmdAutorun(state) {
     state.cmdAutorunRegSetByAiContexts = true;
     console.log(`Registered AutoRun = ${desired}`);
   } else {
-    console.warn(`AutoRun is already set to: ${current}`);
-    console.warn(`Skipping registration of ${desired}`);
+    console.log(`AutoRun is set to a custom value, leaving it as is: ${current}`);
+    console.log(`(Expected when a machine-local wrapper such as ~/autorun-local.cmd is registered. Ignore.)`);
   }
 }
 
