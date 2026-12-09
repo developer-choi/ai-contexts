@@ -79,6 +79,7 @@
 | "리뷰어"·"팀 에이전트"·"Agent Teams"·역할 고정·다라운드 소통 요청 시, 또는 스킬·문서가 이름 있는 팀원을 띄우거나 서브에이전트를 둘 이상 띄우라고 시킬 때(첫 Agent 호출 전) | `~/WebstormProjects/main/ai-contexts/plugins/ac/contexts/team-agent.md` |
 | 브라우저나 adb로 연결한 폰의 앱 화면을 열어 산출물을 확인하거나 대신 조작할 때, 또는 "제가 할 수 없으니 직접 하세요"로 작업을 넘기려 할 때(웹 콘솔·대시보드 설정 포함) | `~/WebstormProjects/main/ai-contexts/plugins/ac/contexts/screen-operation.md` |
 | AI 설정(규칙·스킬·hook·settings)을 고칠 때. 고칠 대상이 배포 위치로 보여 원본을 찾아야 할 때 포함                                                       | `~/WebstormProjects/main/ai-contexts/plugins/ac/contexts/ai-config-locations.md` |
+| Google Meet 회의에서 상대의 외국어를 자막·번역·통역으로 알아듣는 법을 묻거나, 그 설정을 맞추거나 시험할 때 | `~/WebstormProjects/main/ai-contexts/plugins/ac/contexts/meet-translated-captions.md` |
 
 ## task 키워드는 TaskCreate로
 
