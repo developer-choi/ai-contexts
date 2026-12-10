@@ -141,9 +141,9 @@ for (const inv of commits) {
 // 사용자가 반려한 표현(금지 표현 목록 중 scope가 DOC·BOTH인 행)이 AI가 쓴 커밋 메시지에 남는 것을 막는다.
 // 글 게시와 달리 레인을 가리지 않는다 — NEEDS_REVIEW 레인도 막는다(2026-11-09 사용자 결정: "커밋에서는 둘다 막게 하자").
 //
-// 메시지를 볼 수 있는 자리는 둘이다. 명령 글자(`-m "…"`, heredoc, here-string)는 첫 `git … commit` 호출부터
-// 명령 끝까지에서 찾되 경로 인자는 지우고 본다 — 백로그 파일명처럼 한국어 경로가 반려 표현을 품을 수 있다.
-// 앞부분을 안 보는 것은 같은 체인의 `git add <경로>` 등을 잡지 않기 위해서다. `-F <파일>`은 파일을 열어 찾는다.
+// 메시지를 볼 수 있는 자리는 둘이다. 명령 글자(`-m "…"`, heredoc, here-string)는 커밋 명령과 그 명령이 받는 본문에서
+// 찾되 경로 인자는 지우고 본다 — 백로그 파일명처럼 한국어 경로가 반려 표현을 품을 수 있다. 같은 체인의 다른 명령은
+// 보지 않는다 — `git commit … && git show HEAD~1`의 물결표가 메시지로 잡혀 멀쩡한 커밋이 막혔다. `-F <파일>`은 파일을 열어 찾는다.
 //
 // 회사 레포 커밋은 보지 않는다 — 팀 커밋에 개인 문체를 걸지 않는다. 한 명령이 다른 레포에도 커밋하면 그대로 본다.
 //
@@ -151,14 +151,61 @@ for (const inv of commits) {
 // `-c`/`-C`로 재사용하는 기존 커밋 메시지.
 const MESSAGE_FILE_FLAGS = new Set(["-F", "--file"]);
 
-function messageFiles(args) {
+// `-F`가 받는 값 전부. `-`는 표준입력이다.
+function messageSources(args) {
   const files = [];
   args.forEach((t, i) => {
     if (MESSAGE_FILE_FLAGS.has(t) && args[i + 1]) files.push(args[i + 1]);
     else if (t.startsWith("--file=")) files.push(t.slice("--file=".length));
     else if (/^-[^-]*F./.test(t) && commitShortFlagChars(t).includes("F")) files.push(t.slice(t.indexOf("F") + 1));
   });
-  return files.filter((f) => f !== "-");
+  return files;
+}
+
+// 여러 줄 본문을 명령에서 떼어 낸다. splitSegments는 heredoc을 몰라 본문을 줄마다 나누고, 본문 안의 홑따옴표를
+// 따옴표 시작으로 읽어 뒤 명령까지 한 덩어리로 묶는다. 본문 자리에는 어느 명령이 받는지 알 수 있게 표식을 남긴다.
+function detachBodies(command) {
+  const bodies = [];
+  const keep = (body) => `__BODY${bodies.push(body) - 1}__`;
+  let rest = command.replace(/@(['"])\r?\n([\s\S]*?)\r?\n\1@/g, (_, quote, body) => keep(body));
+  const opener = /(?<!<)<<(-?)[ \t]*(['"]?)([\w.-]*\w[\w.-]*)\2/g;
+  let match;
+  while ((match = opener.exec(rest))) {
+    const lineEnd = rest.indexOf("\n", opener.lastIndex);
+    if (lineEnd < 0) break;
+    const tail = rest.slice(lineEnd + 1);
+    const end = new RegExp(`^${match[1] ? "\\t*" : ""}${match[3].replaceAll(".", "\\.")}\\r?$`, "m").exec(tail);
+    if (!end) continue;
+    const marker = keep(tail.slice(0, end.index));
+    rest = rest.slice(0, match.index) + marker + rest.slice(opener.lastIndex, lineEnd) + tail.slice(end.index + end[0].length);
+    opener.lastIndex = match.index + marker.length;
+  }
+  // 이스케이프한 큰따옴표가 남으면 splitSegments가 거기서 따옴표를 닫아 메시지 중간에서 명령을 나눈다. 줄 끝의
+  // 이어쓰기 기호(Bash `\`, PowerShell 백틱)도 걷는다. 남으면 다음 줄의 둘째 `-m`을 다른 명령으로 나눈다.
+  return { rest: rest.replace(/[\\`](?:"|\r?\n)/g, " "), bodies };
+}
+
+const bodiesIn = (segment, bodies) => [...segment.matchAll(/__BODY(\d+)__/g)].map(([, n]) => bodies[Number(n)] ?? "");
+
+// 명령 글자에서 커밋 메시지가 들어 있을 수 있는 부분만 모은다.
+function messageTexts() {
+  const { rest, bodies } = detachBodies(cmd);
+  const segments = splitSegments(rest);
+  const texts = segments.flatMap((segment, i) => {
+    const invocations = findGitInvocations(segment, "commit");
+    if (invocations.length === 0) return [];
+    let own = segment;
+    for (const inv of invocations) {
+      const { positionals } = partitionArgs(stripRedirections(inv.args), COMMIT_VALUED_FLAGS);
+      for (const p of positionals) own = own.split(p).join(" ");
+    }
+    const received = bodiesIn(segment, bodies);
+    // `cat <<'MSG' | git commit -F -`처럼 앞 명령이 본문을 넘긴다. 표준입력을 안 받으면 앞 명령의 본문은 메시지가 아니다.
+    const piped = received.length === 0 && invocations.some((inv) => messageSources(inv.args).includes("-"));
+    return [own, ...(piped ? bodiesIn(segments[i - 1] ?? "", bodies) : received)];
+  });
+  // 커밋 명령을 못 골라내면 놓치지 않게 전체를 본다.
+  return texts.length > 0 ? texts : [cmd];
 }
 
 async function rejectedInMessage() {
@@ -175,25 +222,10 @@ async function rejectedInMessage() {
   }
   // 목록이 없는 기기(배포 전)에서 커밋을 통째로 막지 않는다. 꼴 검사는 AC pre-commit이 맡는다.
   if (!rows) return [];
-  // 세그먼트는 명령 글자를 그대로 자른 조각이라 indexOf로 자리를 되찾는다. 같은 줄의 `git add … && git commit`에서
-  // 정규식으로 찾으면 앞의 `git add`부터 잡힌다.
-  let callAt = -1;
-  let cursor = 0;
-  for (const seg of splitSegments(cmd)) {
-    const at = cmd.indexOf(seg, cursor);
-    if (findGitInvocations(seg, "commit").length > 0) {
-      callAt = at;
-      break;
-    }
-    cursor = at + seg.length;
-  }
-  let scope = callAt < 0 ? cmd : cmd.slice(callAt);
-  const texts = [];
+  const texts = messageTexts();
   for (const inv of commits) {
-    const { positionals } = partitionArgs(stripRedirections(inv.args), COMMIT_VALUED_FLAGS);
-    for (const p of positionals) scope = scope.split(p).join(" ");
     const base = invocationCwd(inv, getCwd(payload)) || getCwd(payload);
-    for (const file of messageFiles(inv.args)) {
+    for (const file of messageSources(inv.args).filter((f) => f !== "-")) {
       const normalized = normalizeCwd(file);
       const full = path.isAbsolute(normalized) || !base ? normalized : path.resolve(base, normalized);
       try {
@@ -203,7 +235,6 @@ async function rejectedInMessage() {
       }
     }
   }
-  texts.unshift(scope);
   const lines = texts.flatMap((t) => t.split(/\r?\n|\\n|`n/)).map((ln, i) => [i + 1, ln]);
   return findListHits(lines, rows);
 }
