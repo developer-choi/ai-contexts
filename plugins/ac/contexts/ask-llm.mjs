@@ -218,7 +218,11 @@ if (schemaArgument) {
   }
 }
 
-if (!fs.existsSync(AGY_EXECUTABLE_PATH)) {
+// [임시] Gemini 토큰이 다 떨어져서 --vendor·--model과 무관하게 모든 요청을 claude -p --model sonnet으로 보낸다.
+// Gemini가 돌아오면 이 상수와 아래 runClaudeSonnet 분기를 지운다.
+const TEMP_FORCE_SONNET = true;
+
+if (!TEMP_FORCE_SONNET && !fs.existsSync(AGY_EXECUTABLE_PATH)) {
   fail(`Antigravity CLI가 없다: ${AGY_EXECUTABLE_PATH}\nhttps://antigravity.google 에서 설치하고 agy로 Google 계정에 로그인한다.`);
 }
 
@@ -237,6 +241,62 @@ const TOOL_PREAMBLES = {
   web: `[Tools for this request]\nYou can search the web with search_web. To read a web page, the only allowed command is:\nnode "${FETCH_PAGE_SCRIPT_PATH}" <url>\nor, to show only the parts of the page around a phrase:\nnode "${FETCH_PAGE_SCRIPT_PATH}" <url> --find "<phrase>"\nEvery other tool and command (reading or writing files, other commands) is blocked.\n\n---\n\n`,
 };
 const requestPrompt = TOOL_PREAMBLES[toolScope] + schemaPrompt;
+
+// [임시] TEMP_FORCE_SONNET 분기. 데몬·agy를 거치지 않고 claude -p를 바로 실행한다.
+// --safe-mode로 사용자 hook·CLAUDE.md·plugin을 끄고, --restricted로 파일 도구를 빈 작업 폴더와 --read-path 안에 가둔다.
+function printResult(text) {
+  if (!text?.trim()) fail(`sonnet이 빈 답을 보냈다.`);
+  if (!schema) { process.stdout.write(text); process.exit(0); }
+  const jsonText = text.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/, "$1");
+  let structured;
+  try { structured = JSON.parse(jsonText); } catch { fail(`스키마를 줬지만 답이 JSON이 아니다.\n응답: ${text.slice(0, 2000)}`); }
+  const mismatch = schemaMismatch(structured, schema);
+  if (mismatch) fail(`응답이 스키마에 맞지 않는다: ${mismatch}\n응답: ${JSON.stringify(structured).slice(0, 2000)}`);
+  process.stdout.write(JSON.stringify(structured) + "\n");
+  process.exit(0);
+}
+
+async function runClaudeSonnet() {
+  // claude 세션은 디스크에 남고 따로 닫을 것이 없다.
+  if (closingSession) process.exit(0);
+  const preambles = {
+    none: "",
+    read: `[Tools for this request]\nYou can read files with the Read tool, but only files inside these paths:\n${readPaths.map((readPath) => `- ${readPath}`).join("\n")}\nEvery other tool is blocked.\n\n---\n\n`,
+    web: `[Tools for this request]\nYou can use WebSearch and WebFetch. Every other tool is blocked.\n\n---\n\n`,
+  };
+  const toolList = { none: "", read: "Read", web: "WebSearch,WebFetch" }[toolScope];
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "ask-llm-sonnet-"));
+  const args = ["-p", "--model", "sonnet", "--output-format", "json", "--safe-mode", "--restricted", "--permission-mode", "dontAsk", "--tools", toolList];
+  if (toolScope !== "none") args.push("--allowedTools", toolList);
+  for (const readPath of readPaths) args.push("--add-dir", readPath);
+  if (sessionArgument === "new") args.push("--session-id", crypto.randomUUID());
+  else if (sessionArgument) args.push("--resume", sessionArgument);
+  else args.push("--no-session-persistence");
+
+  console.error(`ask-llm: [임시] ${vendorName} 대신 claude sonnet으로 보낸다 (TEMP_FORCE_SONNET)`);
+  const child = spawn("claude", args, { cwd: workDir, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8").on("data", (data) => { stdout += data; });
+  child.stderr.setEncoding("utf8").on("data", (data) => { stderr += data; });
+  child.stdin.end(preambles[toolScope] + schemaPrompt);
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; child.kill(); }, ANSWER_TIMEOUT_MS);
+  const exitCode = await new Promise((resolve) => {
+    child.once("error", (error) => { stderr += error.message; resolve(-1); });
+    child.once("close", resolve);
+  });
+  clearTimeout(timer);
+  fs.rmSync(workDir, { recursive: true, force: true });
+  if (timedOut) fail(`sonnet이 ${answerTimeoutSeconds}초 안에 답하지 않았다.`);
+  let result;
+  try { result = JSON.parse(stdout); } catch { fail(`claude -p 실패(exit ${exitCode}).\n${(stderr || stdout).slice(0, 2000)}`); }
+  if (result.is_error) fail(`sonnet 응답 실패: ${result.result ?? result.subtype}`);
+  if (sessionArgument) console.error(`ask-llm: session ${result.session_id}`);
+  printResult(result.result);
+}
+
+if (TEMP_FORCE_SONNET) await runClaudeSonnet();
 
 // pipe 이름에 데몬 스크립트와 데몬이 import하는 도구 판정 스크립트 내용의 해시를 넣는다.
 // 둘 중 하나를 고치면 새 이름으로 새 데몬이 뜨고, 옛 데몬은 유휴 한도에 내려간다.
