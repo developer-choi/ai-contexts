@@ -14,6 +14,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
+import { PRECOMMIT_HOOKS, precommitHookCommand } from '../environment/precommit-hooks.mjs';
 import { repoLocalEnvVars } from '../lib/git-env.mjs';
 
 // `GIT_DIR` 등이 걸린 채로 돌면 판정이 환경 탓으로도 실패한다(lib/git-env.mjs). pre-push 게이트가 이미
@@ -2266,6 +2267,76 @@ const recruitmentGroup = () => runCases(RECRUITMENT_CASES, async ([command, sub,
   return judge(`check-git-commit-policy.mjs :: ${command} [${sub ? '채용' : '밖'}] → ${expected} (${note})`, decision, expected, stderr);
 });
 
+// 회사 레포에서 빠지는 검사. 판정이 원본 .git의 위치라 진짜 레포와 회사 폴더 밖 워크트리를 만든다.
+const companyGroup = async () => {
+  const root = (await makeTempDir('hook-company-')).replace(/\\/g, '/');
+  const at = {
+    company: root + '/WebstormProjects/company/td',
+    worktree: root + '/elsewhere/td-wt',
+    personal: root + '/WebstormProjects/main/mine',
+    recruitment: root + '/WebstormProjects/recruitment/task',
+  };
+  try {
+    for (const dir of [at.company, at.personal, at.recruitment]) {
+      fs.mkdirSync(dir, { recursive: true });
+      await runGit(['init', '-q', '-b', 'main'], dir);
+      await runGit([...COMMIT_AS, 'commit', '-q', '--allow-empty', '-m', 'init'], dir);
+    }
+    await runGit(['worktree', 'add', '-q', at.worktree, '-b', 'wt'], at.company);
+    for (const dir of Object.values(at)) {
+      fs.writeFileSync(path.join(dir, 'a.md'), '# 가\n\n[절](b.md#없는-절)\n');
+      fs.writeFileSync(path.join(dir, 'b.md'), '# 나\n');
+      await runGit(['add', 'a.md', 'b.md'], dir);
+    }
+
+    const policy = 'check-git-commit-policy.mjs';
+    const refs = 'check-md-section-refs.mjs';
+    const commit = (args, dir) => 'git ' + (dir ? '-C ' + dir + ' ' : '') + 'commit ' + args;
+    const banned = 'a.md -m "fix: 1~2개를 고친다"';
+    const clean = 'a.md -m "fix: 고친다"';
+    const cases = [
+      // [훅, 명령, 세션 폴더, 기대 판정, 설명]
+      [policy, commit(banned), at.company, 'pass', '회사 레포의 메시지는 금지 표현을 보지 않는다'],
+      [policy, commit(banned), at.worktree, 'pass', '회사 폴더 밖 워크트리도 회사 레포다'],
+      [policy, commit(banned), at.personal, 'deny', '개인 레포는 그대로 본다'],
+      [policy, commit(banned), at.recruitment, 'deny', '채용 레포는 그대로 본다'],
+      [policy, commit(banned, at.company), at.personal, 'pass', 'git -C로 회사 레포를 가리킨다'],
+      [policy, commit(banned, at.personal), at.company, 'deny', '회사 세션에서 개인 레포를 가리킨다'],
+      [policy, commit(banned) + ' && ' + commit(banned, at.personal), at.company, 'deny', '개인 레포 커밋이 섞이면 본다'],
+      [policy, commit('a.md --no-verify -m "fix: 고친다"'), at.company, 'deny', '회사 레포도 --no-verify는 막는다'],
+      [policy, commit('a.md'), at.company, 'deny', '회사 레포도 메시지 없는 커밋은 막는다'],
+      [policy, commit('-m "fix: 고친다"'), at.company, 'deny', '회사 레포도 경로 없는 커밋은 막는다'],
+      [policy, commit('a.md -m "fix: \uFFFD"'), at.company, 'deny', '회사 레포도 깨진 문자는 막는다'],
+      [refs, commit(clean), at.company, 'pass', '회사 레포의 끊긴 앵커는 보지 않는다'],
+      [refs, commit(clean), at.worktree, 'pass', '회사 폴더 밖 워크트리도 같다'],
+      [refs, commit(clean), at.personal, 'deny', '개인 레포는 그대로 본다'],
+      [refs, commit(clean), at.recruitment, 'deny', '채용 레포는 그대로 본다'],
+      [refs, commit(clean, at.company), at.personal, 'pass', 'git -C로 회사 레포를 가리킨다'],
+      [refs, commit(clean, at.personal), at.company, 'deny', '회사 세션에서 개인 레포를 가리킨다'],
+    ];
+    const claudeHooks = await runCases(cases, async ([file, command, cwd, expected, note]) => {
+      const { decision, stderr } = await runHookPayload(file, { tool_name: 'Bash', tool_input: { command }, cwd });
+      return judge(file + ' :: 회사 레포 → ' + expected + ' (' + note + ')', decision, expected, stderr);
+    }, { concurrency: SECTION_REF_CONCURRENCY });
+
+    // 전역 git 훅은 등록 명령을 실제 git이 실행하게 한다. 검사 본체 대신 돌았다는 표시만 남기는 스크립트를 건다.
+    const probe = root + '/probe.mjs';
+    fs.writeFileSync(probe, "console.error('PROBE-RAN');\n");
+    const personalChecks = PRECOMMIT_HOOKS.filter((hook) => hook.srcDir !== 'plugin');
+    const gitCases = personalChecks.flatMap((hook) => Object.entries(at).map(([where, dir]) => [hook, where, dir]));
+    const gitHooks = await runCases(gitCases, async ([hook, where, dir]) => {
+      const config = ['-c', 'hook.probe.command=' + precommitHookCommand(hook, probe), '-c', 'hook.probe.event=pre-commit'];
+      const { stderr } = await runGit([...config, 'hook', 'run', 'pre-commit'], dir);
+      const expected = where === 'company' || where === 'worktree' ? 'pass' : 'ran';
+      const decision = stderr.includes('PROBE-RAN') ? 'ran' : 'pass';
+      return judge('전역 git 훅 ' + hook.alias + ' :: ' + where + ' → ' + expected, decision, expected, stderr);
+    });
+    return mergeReports([claudeHooks, gitHooks]);
+  } finally {
+    await removeTempDir(root);
+  }
+};
+
 // `--body-file`은 본문이 명령 글자에 없어 훅이 파일을 연다 — 실제 파일이 있어야 판정된다.
 // 상대 경로는 세션 폴더(페이로드 cwd) 기준으로 푸는지도 함께 본다.
 const PR_ATTRIBUTION_HOOK = 'check-pr-attribution-policy.mjs';
@@ -3018,6 +3089,7 @@ async function main() {
     subagentAskGroup,
     toolGroup,
     recruitmentGroup,
+    companyGroup,
     prAttributionGroup,
     recruitmentGuardGroup,
     acMainCommitGroup,

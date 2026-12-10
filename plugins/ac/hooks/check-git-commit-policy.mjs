@@ -14,6 +14,7 @@ import {
 } from "./git-command-parser.mjs";
 import { ask, deny, getCommand, getCwd, readPayload, writeDocScript } from "./hook-utils.mjs";
 import { findLeaks, isUnderRecruitment } from "./recruitment-commit-guard.mjs";
+import { isCompanyRepo } from "./repo-tiers.mjs";
 
 // 커밋 명령 자체의 정책. staging 대상 지정(add/-a)은 check-git-staging-policy.mjs 담당.
 // 인접 정규식(`git\s+commit`)으로 보면 `git -C <path> commit`을 통째로 놓치므로 파서로 호출을 찾는다.
@@ -144,6 +145,8 @@ for (const inv of commits) {
 // 명령 끝까지에서 찾되 경로 인자는 지우고 본다 — 백로그 파일명처럼 한국어 경로가 반려 표현을 품을 수 있다.
 // 앞부분을 안 보는 것은 같은 체인의 `git add <경로>` 등을 잡지 않기 위해서다. `-F <파일>`은 파일을 열어 찾는다.
 //
+// 회사 레포 커밋은 보지 않는다 — 팀 커밋에 개인 문체를 걸지 않는다. 한 명령이 다른 레포에도 커밋하면 그대로 본다.
+//
 // 보지 못하는 것: 다른 명령이 넘겨주는 메시지(`--message "$(cat x)"`, `-F - < x`), 셸 변수로 쓴 파일 경로,
 // `-c`/`-C`로 재사용하는 기존 커밋 메시지.
 const MESSAGE_FILE_FLAGS = new Set(["-F", "--file"]);
@@ -205,7 +208,12 @@ async function rejectedInMessage() {
   return findListHits(lines, rows);
 }
 
-const rejectedHits = await rejectedInMessage();
+function commitsToCompanyRepo(inv) {
+  const sessionCwd = normalizeCwd(getCwd(payload)) || process.cwd();
+  return isCompanyRepo(path.resolve(sessionCwd, invocationCwd(inv, sessionCwd) || ""));
+}
+
+const rejectedHits = commits.every(commitsToCompanyRepo) ? [] : await rejectedInMessage();
 if (rejectedHits.length > 0) {
   const shown = [...new Map(rejectedHits.map((h) => [h.word, `「${h.word}」 → ${h.swap}`])).values()];
   deny(

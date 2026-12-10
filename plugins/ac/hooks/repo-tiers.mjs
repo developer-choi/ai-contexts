@@ -46,15 +46,29 @@ export function repoTier(cwd) {
 // 워크트리는 폴더명이 `<레포>-<식별>`이라 폴더명만 보면 원본 레포와 안 갈린다.
 // `--git-common-dir`은 링크된 워크트리에서도 원본의 `.git`을 가리키므로 그것으로 이름을 구한다.
 export function originRepoName(cwd) {
+  return commonGitDir(cwd).replace(/\/\.git\/?$/, "").split("/").pop();
+}
+
+// 회사 레포들이 모인 폴더. 전역 git 훅의 등록 명령(AC scripts/environment/precommit-hooks.mjs)도 이 값을 쓴다.
+export const COMPANY_PATH = "/WebstormProjects/company/";
+
+// 회사 레포인가. 팀 문서·팀 커밋에 사용자 개인의 문체 검사를 걸지 않으려고 가른다. 등급과는 무관하다.
+// 원본 `.git`의 위치로 보므로 워크트리를 회사 폴더 밖에 만들어도 회사 레포다. 못 정하면 거짓이라 검사가 돈다.
+export function isCompanyRepo(cwd) {
+  return commonGitDir(cwd).toLowerCase().includes(COMPANY_PATH.toLowerCase());
+}
+
+// 원본 레포의 `.git` 절대 경로(`/` 구분). 레포가 아니거나 git 조회가 실패하면 빈 문자열.
+function commonGitDir(cwd) {
   try {
-    const commonDir = execSync("git rev-parse --path-format=absolute --git-common-dir", {
+    return execSync("git rev-parse --path-format=absolute --git-common-dir", {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       ...(cwd ? { cwd } : {}),
     })
       .toString()
-      .trim();
-    return commonDir.replace(/\\/g, "/").replace(/\/\.git\/?$/, "").split("/").pop();
+      .trim()
+      .replace(/\\/g, "/");
   } catch {
     return "";
   }
