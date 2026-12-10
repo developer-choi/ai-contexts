@@ -1,4 +1,4 @@
-// 이 기기의 로컬 레포 목록. 남의 레포를 훑는 검사(verify-skill-purpose --local, hook-guard)가 쓴다.
+// 이 기기의 로컬 레포 목록. 남의 레포를 훑는 검사(수동 전수 점검 verify-skill-purpose --local, hook-guard)가 쓴다.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

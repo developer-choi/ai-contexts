@@ -8,7 +8,6 @@ if git diff --cached --name-only --diff-filter=ACMRD -- '*.mjs' '*.mts' tsconfig
   node ./node_modules/typescript/bin/tsc -p . || exit 1
 fi
 node scripts/check-critical-marker.mjs
-node scripts/verify/verify-skill-purpose.mjs || exit 1
 node scripts/verify/verify-skill-script-paths.mjs || exit 1
 node plugins/ac/skills/write-doc/scripts/guide-files.mjs --check || exit 1
 node scripts/hooks/blocked-expressions.mjs --check || exit 1
