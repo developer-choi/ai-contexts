@@ -106,6 +106,9 @@ function main() {
     check(on(f, 'PostToolUse', 'mcp__claude-in-chrome__read_page') && on(f, 'PostToolUse', 'mcp__claude-in-chrome__navigate'),
       `${f}가 PostToolUse에서 claude-in-chrome 도구 전체에 걸림`);
   }
+  // 세션 첫 크롬 호출이 무엇이든(대개 tabs_context_mcp) 문서가 들어가야 한다. 쓰기 도구에만 걸면 읽기만 하는 세션은 못 받는다.
+  check(['tabs_context_mcp', 'navigate', 'read_page', 'computer'].every((t) => on('inject-screen-operation.mjs', 'PreToolUse', `mcp__claude-in-chrome__${t}`)),
+    'inject-screen-operation이 PreToolUse에서 claude-in-chrome 도구 전체에 걸림');
 
   // 회사 분석 훅은 Agent에 걸려야 검사할 입력(prompt·name)을 본다. code-review 호출자 훅은 Skill에 걸려야 스킬 이름을 본다.
   check(on('check-company-analysis-agent.mjs', 'PreToolUse', 'Agent'), 'check-company-analysis-agent가 Agent에 걸림');

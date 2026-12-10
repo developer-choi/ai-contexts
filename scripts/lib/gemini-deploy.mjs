@@ -64,6 +64,7 @@ const EXCLUDED_HOOKS = new Map([
   ['check-browser-write-policy.mjs', 'Claude in Chrome MCP 전용'],
   ['record-browser-tab-url.mjs', 'Claude in Chrome MCP 전용'],
   ['hint-browser-disconnect.mjs', 'Claude in Chrome MCP 전용'],
+  ['inject-screen-operation.mjs', 'Claude in Chrome MCP 전용'],
   ['post-enterworktree-install.mjs', 'Claude EnterWorktree 툴 전용'],
   ['surface-backlog.mjs', 'UserPromptSubmit 이벤트 전용'],
   ['check-response-language.mjs', 'Stop 이벤트 제외'],

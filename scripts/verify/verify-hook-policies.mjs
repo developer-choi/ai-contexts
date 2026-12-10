@@ -2098,7 +2098,22 @@ const browserGroup = () => withBrowserStateFixture(async ({ caseEnv, recordEnv, 
     const { decision, stderr } = await runHookPayload('hint-browser-disconnect.mjs', payload);
     return judge(`hint-browser-disconnect.mjs :: ${payload.tool_name} → ${expected} (${note})`, decision, expected, stderr);
   });
-  return mergeReports([cases, record, hint]);
+  // 화면 조작 문서 주입: 컨텍스트(세션·서브에이전트)마다 첫 크롬 호출에만 넣는다. 순서가 판정에 들어가 차례로 돌린다.
+  const injectTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-inject-'));
+  const injectEnv = { TEMP: injectTmp, TMP: injectTmp, TMPDIR: injectTmp };
+  const injectSteps = [
+    [{ session_id: 's1', tool_name: 'mcp__claude-in-chrome__tabs_context_mcp', tool_input: {} }, 'context', '세션 첫 크롬 호출'],
+    [{ session_id: 's1', tool_name: 'mcp__claude-in-chrome__navigate', tool_input: {} }, 'pass', '같은 세션 두 번째 호출'],
+    [{ session_id: 's1', agent_id: 'a1', tool_name: 'mcp__claude-in-chrome__navigate', tool_input: {} }, 'context', '같은 세션의 서브에이전트 첫 호출'],
+    [{ session_id: 's2', tool_name: 'Bash', tool_input: { command: 'echo' } }, 'pass', '크롬 도구 아님'],
+  ];
+  const injectResults = [];
+  for (const [payload, expected, note] of injectSteps) {
+    const { decision, stderr } = await runHookPayload('inject-screen-operation.mjs', payload, { env: injectEnv });
+    injectResults.push(judge(`inject-screen-operation.mjs :: ${payload.tool_name} → ${expected} (${note})`, decision, expected, stderr));
+  }
+  fs.rmSync(injectTmp, { recursive: true, force: true });
+  return mergeReports([cases, record, hint, toReport(injectResults)]);
 });
 
 // 절 참조 검사는 staged 목록과 대상 파일을 디스크에서 읽으므로 fixture 안에서 실행까지 끝낸다.
