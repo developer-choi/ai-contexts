@@ -75,6 +75,7 @@
 
 | 조건                                                                                                                      | 참고 |
 |-------------------------------------------------------------------------------------------------------------------------|---|
+| 사용자의 돈 위치나 금액이 바뀌는 일(계좌 개설·해지, 입금·이체, ETF 매수·매도, 연금·ISA 납입)이 실행됐을 때(내가 도와 실행했거나 사용자가 했다고 말했을 때). 실행 전 상담·조사에는 해당하지 않는다. 어느 레포에서 작업 중이든 해당한다 | `~/WebstormProjects/main/finance-os/convention.md`의 "자산이 바뀌면 그 자리에서 갱신한다". 절 안의 상대 경로(git·node 명령 포함)는 finance-os 루트 기준이다. 다른 레포에서는 `~` 없이 끝까지 적은 절대 경로로 실행한다(`git -C {finance-os 절대 경로} pull`) |
 | 레포를 가리지 않고 `CLAUDE.md`·`.claude/skills/`·AC `deploy/`·`plugins/ac/` 하위의 md를 만들거나 고칠 때, 또는 `.claude/skills/`·AC `deploy/`·`plugins/ac/`의 스킬·규칙이 호출하는 스크립트·json을 고칠 때 | 끝나면 `/prompt-review`로 리뷰한다. 스크립트·json만 고쳤으면 그것을 호출하는 md를 대상으로 넘긴다 |
 | "리뷰어"·"팀 에이전트"·"Agent Teams"·역할 고정·다라운드 소통 요청 시, 또는 스킬·문서가 이름 있는 팀원을 띄우거나 서브에이전트를 둘 이상 띄우라고 시킬 때(첫 Agent 호출 전) | `~/WebstormProjects/main/ai-contexts/plugins/ac/contexts/team-agent.md` |
 | 브라우저나 adb로 연결한 폰의 앱 화면을 열어 산출물을 확인하거나 대신 조작할 때, 또는 "제가 할 수 없으니 직접 하세요"로 작업을 넘기려 할 때(웹 콘솔·대시보드 설정 포함) | `~/WebstormProjects/main/ai-contexts/plugins/ac/contexts/screen-operation.md` |
