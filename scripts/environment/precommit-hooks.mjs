@@ -2,6 +2,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
+import { HOOK_SCOPES } from '../../plugins/ac/hooks/hook-scopes.mjs';
 import { COMPANY_PATH } from '../../plugins/ac/hooks/repo-tiers.mjs';
 
 // AC가 기기 전역에 얹는 pre-commit 검사 훅 목록. 원본은 AC `scripts/hooks/`에 두고
@@ -15,19 +16,16 @@ import { COMPANY_PATH } from '../../plugins/ac/hooks/repo-tiers.mjs';
 // `alias`·`stateKey`는 이미 배포된 기기의 등록·상태 파일과 맞물려 있으므로 바꾸지 않는다 —
 // 바꾸면 옛 이름으로 등록된 훅이 unsync 대상에서 빠져 영영 남는다.
 //
-// `skipCompany`는 회사 레포에서 돌지 않는 훅이다. 개인 문체·문서 형식을 보는 검사라 팀 문서에 걸면
-// 팀이 원래 써 둔 줄 때문에 팀 커밋이 막힌다.
+// 훅을 추가하면 어느 레포에서 도는지를 plugins/ac/hooks/hook-scopes.mjs에 적는다.
 export const PRECOMMIT_HOOKS = [
   {
     alias: 'count-hardcode',
-    skipCompany: true,
     file: 'check-count-hardcoding.mjs',
     label: '개수 하드코딩 검사 훅',
     stateKey: 'countHardcodingHookSetByAiContexts',
   },
   {
     alias: 'wording',
-    skipCompany: true,
     file: 'check-wording.mjs',
     label: '낱말 검사 훅',
     stateKey: 'wordingHookSetByAiContexts',
@@ -38,14 +36,12 @@ export const PRECOMMIT_HOOKS = [
   },
   {
     alias: 'coupling-patterns',
-    skipCompany: true,
     file: 'check-coupling-patterns.mjs',
     label: '짝꿍 등록부 검사 훅',
     stateKey: 'couplingPatternsHookSetByAiContexts',
   },
   {
     alias: 'md-size',
-    skipCompany: true,
     file: 'check-md-size.mjs',
     label: '문서 크기 검사 훅',
     stateKey: 'mdSizeHookSetByAiContexts',
@@ -55,28 +51,24 @@ export const PRECOMMIT_HOOKS = [
   },
   {
     alias: 'orphan-md',
-    skipCompany: true,
     file: 'check-orphan-md.mjs',
     label: '고아 md 검사 훅',
     stateKey: 'orphanMdHookSetByAiContexts',
   },
   {
     alias: 'guide-post-pair',
-    skipCompany: true,
     file: 'check-guide-post-pair.mjs',
     label: '가이드-포스트 짝 검사 훅',
     stateKey: 'guidePostPairHookSetByAiContexts',
   },
   {
     alias: 'cli-usage',
-    skipCompany: true,
     file: 'verify-cli-usage.mjs',
     label: 'CLI 사용법 짝 md 검사 훅',
     stateKey: 'cliUsageHookSetByAiContexts',
   },
   {
     alias: 'bold-render',
-    skipCompany: true,
     file: 'check-bold-render.mjs',
     companions: ['commit-block.mjs'],
     blocking: 'ALL',
@@ -85,7 +77,6 @@ export const PRECOMMIT_HOOKS = [
   },
   {
     alias: 'skill-purpose',
-    skipCompany: true,
     file: 'check-skill-purpose.mjs',
     blocking: 'ALL',
     label: '스킬 목적 헤딩 검사 훅',
@@ -143,11 +134,11 @@ export function precommitHookDest(hook) {
 // 문법 오류로 죽는다. 이 형태면 `"$@"`가 node 뒤에 붙어 메시지 파일 경로가 전달된다.
 // 채용 레포인지의 정확한 판정은 스크립트가 다시 한다.
 //
-// `skipCompany` 훅은 맨 앞에서 회사 레포인지 보고, 맞으면 뒤를 실행하지 않고 통과한다. 원본 `.git`의 위치로
+// 적용 범위가 PERSONAL인 훅은 맨 앞에서 회사 레포인지 보고, 맞으면 뒤를 실행하지 않고 통과한다. 원본 `.git`의 위치로
 // 보므로 회사 폴더 밖에 만든 워크트리도 걸러진다.
 export function precommitHookCommand(hook, dest = precommitHookDest(hook)) {
   const command = checkCommand(hook, dest);
-  if (!hook.skipCompany) return command;
+  if (HOOK_SCOPES[hook.file] !== 'PERSONAL') return command;
   return `git rev-parse --path-format=absolute --git-common-dir | grep -qi ${COMPANY_PATH} || ${command}`;
 }
 

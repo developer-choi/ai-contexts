@@ -55,7 +55,6 @@ import path from "node:path";
 
 import { findGitInvocations, normalizeCwd } from "./git-command-parser.mjs";
 import { acMarketplaceRoot, addContext, deny, getCommand, getCwd, readPayload } from "./hook-utils.mjs";
-import { isCompanyRepo } from "./repo-tiers.mjs";
 
 // `[절 이름](상대경로.md#앵커)` — 앵커가 대상 파일에 없으면 차단 대상.
 const ANCHOR_LINK = /\[([^\]]*)\]\(([^)\s#]+\.md)#([^)\s]+)\)/g;
@@ -197,9 +196,6 @@ if (!root) {
   }
   process.exit(0);
 }
-
-// 회사 레포는 보지 않는다 — 고친 파일에 팀이 원래 두었던 끊긴 링크까지 짚어 팀 커밋을 막는다.
-if (isCompanyRepo(root)) process.exit(0);
 
 const staged = stagedPaths(root);
 if (!staged.length) process.exit(0);

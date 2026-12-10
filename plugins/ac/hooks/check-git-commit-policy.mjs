@@ -12,9 +12,8 @@ import {
   splitSegments,
   stripRedirections,
 } from "./git-command-parser.mjs";
-import { ask, deny, getCommand, getCwd, readPayload, writeDocScript } from "./hook-utils.mjs";
+import { ask, deny, getCommand, getCwd, readPayload, targetsCompanyRepo, writeDocScript } from "./hook-utils.mjs";
 import { findLeaks, isUnderRecruitment } from "./recruitment-commit-guard.mjs";
-import { isCompanyRepo } from "./repo-tiers.mjs";
 
 // 커밋 명령 자체의 정책. staging 대상 지정(add/-a)은 check-git-staging-policy.mjs 담당.
 // 인접 정규식(`git\s+commit`)으로 보면 `git -C <path> commit`을 통째로 놓치므로 파서로 호출을 찾는다.
@@ -239,12 +238,7 @@ async function rejectedInMessage() {
   return findListHits(lines, rows);
 }
 
-function commitsToCompanyRepo(inv) {
-  const sessionCwd = normalizeCwd(getCwd(payload)) || process.cwd();
-  return isCompanyRepo(path.resolve(sessionCwd, invocationCwd(inv, sessionCwd) || ""));
-}
-
-const rejectedHits = commits.every(commitsToCompanyRepo) ? [] : await rejectedInMessage();
+const rejectedHits = targetsCompanyRepo(payload) ? [] : await rejectedInMessage();
 if (rejectedHits.length > 0) {
   const shown = [...new Map(rejectedHits.map((h) => [h.word, `「${h.word}」 → ${h.swap}`])).values()];
   deny(

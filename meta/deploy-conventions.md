@@ -80,3 +80,4 @@ sync는 이것들을 배포하지 않는다([가이드](guides/system.md)). 스�
 새 전역 hook은 본체를 `plugins/ac/hooks/`의 `.mjs` 파일 하나로 두고, `plugins/ac/hooks/hooks.json`에 `node "${CLAUDE_PLUGIN_ROOT}/hooks/<파일>.mjs"` 명령으로 등록한다.
 셸 명령을 실행하는 도구에 거는 hook은 매처를 `Bash|PowerShell|Monitor`로 둔다.
 등록 정합과 핵심 매처는 `verify:settings`가 고정한다.
+어느 레포에서 도는지는 `plugins/ac/hooks/hook-scopes.mjs`에 적는다. 전역 git 훅도 같다. 빠뜨리면 커밋이 막힌다(`verify:hook-scopes`).

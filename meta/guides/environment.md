@@ -30,7 +30,7 @@ sync·unsync 모두 프로필·gitignore·`~/autorun.cmd`·`~/.local/bin/cms.cmd
     `core.hooksPath`는 사용자가 직접 건 값일 수 있어 지우지 않고 보고만 합니다.
 - 아래 전역 검사 훅을 등록합니다. 훅마다 원본을 `~/.ai-contexts/<파일>`로 복사하고 `--global` 설정 훅으로 등록합니다.
   - 목록은 `scripts/environment/precommit-hooks.mjs`의 `PRECOMMIT_HOOKS`가 정본이고, 무엇을 어떤 범위로 왜 그렇게 검사하는지는 각 스크립트 머리 주석이 정본입니다.
-  - 채용 레포 커밋 검사를 뺀 훅은 회사 레포(`~/WebstormProjects/company/` 아래)가 아니면 어느 레포에서 커밋하든 돕니다. 회사 레포에서는 검사하지 않고 통과합니다.
+  - 채용 레포 커밋 검사를 뺀 훅은 회사 레포(`~/WebstormProjects/company/` 아래)가 아니면 어느 레포에서 커밋하든 돕니다. 회사 레포에서는 검사하지 않고 통과합니다. 훅마다 어느 레포에서 도는지는 `plugins/ac/hooks/hook-scopes.mjs`가 정본입니다.
   - 그중 낱말 검사 훅(`ALWAYS_BANNED` 금지 표현)과 굵게 깨짐 검사 훅은 모든 md에서, 스킬 목적 헤딩 검사 훅은 모든 `SKILL.md`에서 **커밋을 막고** 나머지는 **경고만** 합니다.
   - 사본은 sync를 돌린 위치(워크트리·브랜치)의 원본을 그 시점에 복사한 것입니다. AC 원본이 바뀌면 sync를 다시 돌려야 반영됩니다.
 

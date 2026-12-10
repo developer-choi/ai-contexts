@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { findGitInvocations, invocationCwd, normalizeCwd } from "./git-command-parser.mjs";
+import { HOOK_SCOPES } from "./hook-scopes.mjs";
+import { isCompanyRepo } from "./repo-tiers.mjs";
 
 // write-doc 스킬 scripts/ 아래 파일의 경로. 없으면 null이다(부르는 쪽이 그 검사만 건너뛴다).
 // 훅과 write-doc 스킬은 같은 plugin `ac` 폴더 안에 있어 형제 skills로 찾는다.
@@ -23,9 +26,29 @@ export function acMarketplaceRoot() {
 // ask()가 호출자를 가르려고 기억해 둔다. 훅마다 페이로드를 넘기게 하면 빠뜨린 훅에서 조용히 ask가 남는다.
 let lastPayload = null;
 
+// 적용 범위(hook-scopes.mjs)가 PERSONAL인 훅은 회사 레포를 대상으로 불리면 여기서 끝난다.
 export function readPayload() {
   lastPayload = JSON.parse(fs.readFileSync(0, "utf8"));
+  if (HOOK_SCOPES[path.basename(process.argv[1] ?? "")] === "PERSONAL" && targetsCompanyRepo(lastPayload)) process.exit(0);
   return lastPayload;
+}
+
+// 이 도구 호출이 회사 레포를 건드리는가. 세션 폴더가 아니라 실제 대상을 본다 — 파일 도구는 그 파일의 레포,
+// 커밋 명령은 `git -C`까지 푼 레포다. 한 명령이 다른 레포에도 커밋하면 거짓이라 검사가 돈다.
+export function targetsCompanyRepo(payload) {
+  const session = normalizeCwd(getCwd(payload)) || process.cwd();
+  const filePath = payload.tool_input?.file_path;
+  if (typeof filePath === "string" && filePath) return isCompanyRepo(existingDir(path.dirname(path.resolve(session, filePath))));
+  const commits = findGitInvocations(getCommand(payload), "commit");
+  if (commits.length === 0) return isCompanyRepo(session);
+  return commits.every((inv) => isCompanyRepo(path.resolve(session, invocationCwd(inv, session) || "")));
+}
+
+// 새 폴더에 만드는 파일은 폴더가 아직 없어 git을 못 돌린다. 있는 폴더까지 올라간다.
+function existingDir(dir) {
+  let current = dir;
+  while (!fs.existsSync(current) && path.dirname(current) !== current) current = path.dirname(current);
+  return current;
 }
 
 export function getCommand(payload) {

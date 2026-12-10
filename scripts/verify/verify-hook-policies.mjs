@@ -2338,6 +2338,37 @@ const companyGroup = async () => {
       [refs, commit(clean, at.company), at.personal, 'pass', 'git -C로 회사 레포를 가리킨다'],
       [refs, commit(clean, at.personal), at.company, 'deny', '회사 세션에서 개인 레포를 가리킨다'],
     ];
+    // 편집 훅은 세션 폴더가 아니라 고치는 파일의 레포로 가른다. 폴더가 아직 없는 새 파일도 같다.
+    const skill = '## 목적\n\n한 줄.\n\n둘째 문단.\n\n## 절\n\nA1 참고. git commit 규약을 지킨다.\n';
+    const editCases = ['check-md-code-labels.mjs', 'check-md-hook-restatement.mjs', 'check-skill-purpose-section.mjs'].flatMap((file) => [
+      [file, at.company, at.personal, 'pass', '회사 레포의 파일'],
+      [file, at.worktree, at.personal, 'pass', '회사 폴더 밖 워크트리의 파일'],
+      [file, at.personal, at.company, 'context', '회사 세션에서 고치는 개인 레포의 파일'],
+    ]);
+    const editHooks = await runCases(editCases, async ([file, dir, cwd, expected, note]) => {
+      const input = { file_path: dir + '/.claude/skills/new/SKILL.md', content: skill };
+      const { decision, stderr } = await runHookPayload(file, { tool_name: 'Write', tool_input: input, cwd });
+      return judge(file + ' :: ' + note + ' → ' + expected, decision, expected, stderr);
+    });
+
+    // 새 훅을 만드는 자리에서 적용 범위를 정하라고 알리는가.
+    const ac = root + '/WebstormProjects/main/ac';
+    for (const name of ['plugins/ac/hooks/hook-scopes.mjs', 'plugins/ac/hooks/old.mjs', 'plugins/ac/hooks/hooks.json']) {
+      fs.mkdirSync(path.dirname(path.join(ac, name)), { recursive: true });
+      fs.writeFileSync(path.join(ac, name), '');
+    }
+    const scopeCases = [
+      [ac + '/plugins/ac/hooks/new.mjs', 'context', '새 Claude 훅'],
+      [ac + '/scripts/hooks/new.mjs', 'context', '새 git 훅'],
+      [ac + '/plugins/ac/hooks/hooks.json', 'context', '등록 파일'],
+      [ac + '/plugins/ac/hooks/old.mjs', 'pass', '이미 있는 훅'],
+      [ac + '/scripts/verify/new.mjs', 'pass', '훅 폴더 밖'],
+      [at.personal + '/scripts/hooks/new.mjs', 'pass', 'AC가 아닌 레포'],
+    ];
+    const scopeNotice = await runCases(scopeCases, async ([filePath, expected, note]) => {
+      const { decision, stderr } = await runHookPayload('surface-hook-scope.mjs', { tool_name: 'Write', tool_input: { file_path: filePath, content: '' }, cwd: os.tmpdir() });
+      return judge('surface-hook-scope.mjs :: ' + note + ' → ' + expected, decision, expected, stderr);
+    });
     const claudeHooks = await runCases(cases, async ([file, command, cwd, expected, note]) => {
       const { decision, stderr } = await runHookPayload(file, { tool_name: 'Bash', tool_input: { command }, cwd });
       return judge(file + ' :: 회사 레포 → ' + expected + ' (' + note + ')', decision, expected, stderr);
@@ -2355,7 +2386,7 @@ const companyGroup = async () => {
       const decision = stderr.includes('PROBE-RAN') ? 'ran' : 'pass';
       return judge('전역 git 훅 ' + hook.alias + ' :: ' + where + ' → ' + expected, decision, expected, stderr);
     });
-    return mergeReports([claudeHooks, gitHooks]);
+    return mergeReports([claudeHooks, editHooks, scopeNotice, gitHooks]);
   } finally {
     await removeTempDir(root);
   }

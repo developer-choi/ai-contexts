@@ -124,6 +124,11 @@
           },
           {
             "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/surface-hook-scope.mjs\"",
+            "statusMessage": "Surfacing hook scope..."
+          },
+          {
+            "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/check-artifact-write-policy.mjs\"",
             "statusMessage": "Checking artifact write policy..."
           },
