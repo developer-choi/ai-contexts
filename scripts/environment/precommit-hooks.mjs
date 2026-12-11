@@ -3,7 +3,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 import { HOOK_SCOPES } from '../../plugins/ac/hooks/hook-scopes.mjs';
-import { COMPANY_PATH, MAIN_PATH } from '../../plugins/ac/hooks/repo-tiers.mjs';
+import { COMPANY_PATH } from '../../plugins/ac/hooks/repo-tiers.mjs';
 
 // AC가 기기 전역에 얹는 커밋 검사 훅 목록. 원본은 AC `scripts/hooks/`에 두고
 // `~/.ai-contexts/`에 그대로 복사한다 — 도구 중립적인 폴더라 Claude Code 설치 여부와 무관하게
@@ -143,13 +143,11 @@ export function precommitHookDest(hook) {
 // 채용 레포인지의 정확한 판정은 스크립트가 다시 한다.
 //
 // 적용 범위가 PERSONAL인 훅은 맨 앞에서 회사 레포인지 보고, 맞으면 뒤를 실행하지 않고 통과한다. 원본 `.git`의 위치로
-// 보므로 회사 폴더 밖에 만든 워크트리도 걸러진다. MAIN인 훅은 반대로 main/ 아래 레포가 아니면 통과한다.
+// 보므로 회사 폴더 밖에 만든 워크트리도 걸러진다.
 export function precommitHookCommand(hook, dest = precommitHookDest(hook)) {
   const command = checkCommand(hook, dest);
-  const repoIsUnder = (folder) => `git rev-parse --path-format=absolute --git-common-dir | grep -qi ${folder}`;
-  if (HOOK_SCOPES[hook.file] === 'PERSONAL') return `${repoIsUnder(COMPANY_PATH)} || ${command}`;
-  if (HOOK_SCOPES[hook.file] === 'MAIN') return `! (${repoIsUnder(MAIN_PATH)}) || ${command}`;
-  return command;
+  if (HOOK_SCOPES[hook.file] !== 'PERSONAL') return command;
+  return `git rev-parse --path-format=absolute --git-common-dir | grep -qi ${COMPANY_PATH} || ${command}`;
 }
 
 function checkCommand(hook, dest) {

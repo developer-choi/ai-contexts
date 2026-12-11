@@ -4,7 +4,7 @@
 // 커밋 언어를 정한 곳이 없는 레포에서는 AI가 세션마다 언어를 고른다. company-wiki에서 영어 커밋이 한 번 섞인 뒤
 // 대부분 영어로 바뀌었다(2026-12-11). commitlint는 레포마다 설치해야 해서 새 레포에서 빠진다.
 //
-// 어느 레포에서 도는지는 등록 명령이 좁힌다(scripts/environment/precommit-hooks.mjs). 여기서는 그 안의 예외만 뺀다.
+// 회사 레포는 등록 명령이 거른다(scripts/environment/precommit-hooks.mjs). 여기서는 개인 레포 중 예외만 뺀다.
 // ~/.ai-contexts/에 복사돼 홀로 돌므로 AC의 다른 모듈을 import하지 않는다.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

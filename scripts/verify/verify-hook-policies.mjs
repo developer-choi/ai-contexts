@@ -14,7 +14,6 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-import { HOOK_SCOPES } from '../../plugins/ac/hooks/hook-scopes.mjs';
 import { PRECOMMIT_HOOKS, precommitHookCommand } from '../environment/precommit-hooks.mjs';
 import { repoLocalEnvVars } from '../lib/git-env.mjs';
 
@@ -2383,8 +2382,7 @@ const companyGroup = async () => {
     const gitHooks = await runCases(gitCases, async ([hook, where, dir]) => {
       const config = ['-c', 'hook.probe.command=' + precommitHookCommand(hook, probe), '-c', 'hook.probe.event=pre-commit'];
       const { stderr } = await runGit([...config, 'hook', 'run', 'pre-commit'], dir);
-      const skipped = HOOK_SCOPES[hook.file] === 'MAIN' ? where !== 'personal' : where === 'company' || where === 'worktree';
-      const expected = skipped ? 'pass' : 'ran';
+      const expected = where === 'company' || where === 'worktree' ? 'pass' : 'ran';
       const decision = stderr.includes('PROBE-RAN') ? 'ran' : 'pass';
       return judge('전역 git 훅 ' + hook.alias + ' :: ' + where + ' → ' + expected, decision, expected, stderr);
     });

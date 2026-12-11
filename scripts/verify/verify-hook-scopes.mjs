@@ -8,7 +8,7 @@ import { HOOK_SCOPES } from '../../plugins/ac/hooks/hook-scopes.mjs';
 import { PRECOMMIT_HOOKS } from '../environment/precommit-hooks.mjs';
 
 const hooksDir = path.join(import.meta.dirname, '..', '..', 'plugins', 'ac', 'hooks');
-const SCOPES = ['ALL', 'PERSONAL', 'MAIN', 'RECRUITMENT'];
+const SCOPES = ['ALL', 'PERSONAL', 'RECRUITMENT'];
 
 const registry = JSON.parse(fs.readFileSync(path.join(hooksDir, 'hooks.json'), 'utf8')).hooks;
 const claudeHooks = new Set(
@@ -28,8 +28,6 @@ for (const file of registered) {
 for (const [file, scope] of Object.entries(HOOK_SCOPES)) {
   if (!registered.has(file)) problems.push(`${file}: 등록되지 않은 훅이다. 이름을 고치거나 줄을 지운다`);
   if (!SCOPES.includes(scope)) problems.push(`${file}: 모르는 종류 ${scope}`);
-  // main/ 아래로 좁히는 코드는 git 훅의 등록 명령에만 있다.
-  if (scope === 'MAIN' && claudeHooks.has(file)) problems.push(`${file}: MAIN은 git 훅에만 쓴다`);
   // 회사 레포를 거르는 곳이 readPayload라, 거치지 않는 훅은 PERSONAL이라고 적어도 회사에서 돈다.
   if (scope === 'PERSONAL' && claudeHooks.has(file) && !/\breadPayload\(\)/.test(fs.readFileSync(path.join(hooksDir, file), 'utf8'))) {
     problems.push(`${file}: PERSONAL 훅은 hook-utils.mjs의 readPayload()로 입력을 읽어야 회사 레포에서 빠진다`);
@@ -39,7 +37,7 @@ for (const [file, scope] of Object.entries(HOOK_SCOPES)) {
 if (problems.length > 0) {
   console.error(`[훅 적용 범위] plugins/ac/hooks/hook-scopes.mjs를 고친다:\n  ${problems.join('\n  ')}`);
   console.error(
-    '종류: ALL 모든 레포(사고 방지·대화와 작업 도움) / PERSONAL 회사 레포 제외(개인 문체·문서 형식) / MAIN main/ 아래 레포만(git 훅) / RECRUITMENT 채용 레포만\n' +
+    '종류: ALL 모든 레포(사고 방지·대화와 작업 도움) / PERSONAL 회사 레포 제외(개인 문체·문서 형식) / RECRUITMENT 채용 레포만\n' +
       '애매하면 사용자에게 "회사 레포에서도 돌릴까요?"라고 묻는다.',
   );
   process.exit(1);
