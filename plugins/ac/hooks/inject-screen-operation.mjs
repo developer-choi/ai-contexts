@@ -36,7 +36,8 @@ fs.writeFileSync(marker, "");
 
 addContext(
   "[화면 조작 문서] 크롬으로 화면을 조작하는 동안 아래 문서(plugins/ac/contexts/screen-operation.md)를 따른다. " +
-    "이 세션에는 이번 한 번만 넣으니 다시 읽으러 열 필요는 없다.\n\n" +
+    "이 세션에는 이번 한 번만 넣으니 다시 읽으러 열 필요는 없다. " +
+    `문서의 <plugins/ac/contexts 폴더>는 ${path.resolve(path.dirname(doc)).replaceAll("\\", "/")}이다.\n\n` +
     body,
   "PreToolUse",
 );
