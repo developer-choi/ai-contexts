@@ -4,7 +4,7 @@ description: >
   대상 레포들에서 사용자가 작성한 커밋을 기간별로 조회해 리포트 형태로 요약한다.
   무슨 스킬을 만들었는지, 어떤 기능을 구현했는지, 어떤 정비를 했는지 리마인드 용도.
   커밋을 기간별로 되짚어 달라는 요청이나, 다른 스킬이 하위 스킬로 호출할 때만 사용한다.
-argument-hint: "[daily | YYYY-MM-DD | YYYY-MM-DD ~ YYYY-MM-DD | N주]"
+argument-hint: "[daily [HH:MM] | YYYY-MM-DD | YYYY-MM-DD ~ YYYY-MM-DD | N주]"
 ---
 
 # commit-recap

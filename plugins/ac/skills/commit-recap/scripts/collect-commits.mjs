@@ -17,11 +17,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const TARGETS = ['AC', 'DP', 'KA', 'MP', 'DC', 'PP', 'CW', 'TD', 'backlog'];
+const SKILL_FOLDER = /^((?:plugins\/ac|\.claude)\/skills\/[^/]+)\//;
 const TOOL_PATHS = [
-  /^plugins\/ac\/skills\/[^/]+\/SKILL\.md$/,
-  /^\.claude\/skills\/[^/]+\/SKILL\.md$/,
+  SKILL_FOLDER,
   /^deploy\/rules\//,
   /^plugins\/ac\/contexts\//,
+  /^(?:plugins\/ac\/hooks|\.claude\/hooks|scripts\/hooks|\.githooks)\//,
 ];
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -46,14 +47,19 @@ function parseDay(text) {
   return date;
 }
 
-/** 시작일과 끝일(둘 다 포함)의 0시. */
+/** 시작 시각과 끝일(포함)의 0시. 시작 시각은 daily에 시각을 줬을 때만 0시가 아니다. */
 function parsePeriod(text) {
   const today = addDays(new Date(), 0);
   if (text === '') {
     const start = addDays(today, -((today.getDay() + 1) % 7));
     return [start, addDays(start, 6)];
   }
-  if (/^(daily|오늘)$/.test(text)) return [today, today];
+  const daily = text.match(/^(?:daily|오늘)(?:\s+(\d{1,2}):(\d{2}))?$/);
+  if (daily) {
+    const [hour, minute] = [Number(daily[1] ?? 0), Number(daily[2] ?? 0)];
+    if (hour > 23 || minute > 59) fail(`시각이 범위를 벗어났다: ${text}`);
+    return [new Date(today.getFullYear(), today.getMonth(), today.getDate(), hour, minute), today];
+  }
   const weeks = text.match(/^(\d+)\s*(?:주|weeks?)$/);
   if (weeks) return [addDays(today, -7 * Number(weeks[1])), today];
   const days = text.match(/^(\d{4}-\d{2}-\d{2})(?:\s*~\s*(\d{4}-\d{2}-\d{2}))?$/);
@@ -149,7 +155,25 @@ function toolChanges(commits) {
       else if (!state.has(file)) state.set(file, { kind: 'CHANGED' });
     }
   }
-  return [...state].map(([file, change]) => ({ file, ...change }));
+  return groupSkills(state);
+}
+
+/**
+ * 스킬은 폴더 하나를 한 줄로 묶는다. 스킬이 생기고 없어진 것은 SKILL.md가 정하고, 나머지 파일의 변경은 개선이다.
+ * @param {Map<string, ToolChange>} state
+ */
+function groupSkills(state) {
+  const folderOf = (file) => file.match(SKILL_FOLDER)?.[1];
+  const tools = new Map();
+  for (const [file, change] of state) {
+    const folder = folderOf(file);
+    if (!folder) tools.set(file, change);
+    else if (file === `${folder}/SKILL.md`) {
+      const from = change.from && folderOf(change.from);
+      tools.set(folder, change.kind === 'RENAMED' && !from ? { kind: 'ADDED' } : { kind: change.kind, from });
+    } else if (!tools.has(folder)) tools.set(folder, { kind: 'CHANGED' });
+  }
+  return [...tools].map(([file, change]) => ({ file, ...change }));
 }
 
 const [start, end] = parsePeriod(process.argv.slice(2).join(' ').trim());
@@ -170,9 +194,10 @@ for (const name of TARGETS) {
 }
 if (!collected.length) fail(`커밋을 읽은 레포가 하나도 없다: ${skipped.join(', ')}`);
 
-const oneDay = start.getTime() === end.getTime();
+const oneDay = dayText(start) === dayText(end);
+const startTime = timeText(start) === '00:00' ? '' : ` ${timeText(start)}부터`;
 const total = collected.reduce((sum, { commits }) => sum + commits.length, 0);
-console.log(`기간: ${dayText(start)}${oneDay ? '' : ` ~ ${dayText(end)}`}`);
+console.log(`기간: ${dayText(start)}${oneDay ? startTime : ` ~ ${dayText(end)}`}`);
 console.log(`커밋: ${total}개 (${collected.map(({ name, commits }) => `${name} ${commits.length}`).join(', ')})`);
 
 for (const { name, commits } of collected) {
