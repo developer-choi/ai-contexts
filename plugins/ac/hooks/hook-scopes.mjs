@@ -3,10 +3,11 @@
 //
 //   ALL         모든 레포. 사고를 막거나(강제 push 차단), 사용자와의 대화·작업을 돕는다.
 //   PERSONAL    회사 레포에서는 돌지 않는다. 사용자 개인의 문체·문서 형식·스킬 작성 습관을 본다.
+//   MAIN        ~/WebstormProjects/main/ 아래 레포에서만 돈다. git 훅에만 쓴다.
 //   RECRUITMENT 채용 레포에서만 돈다. 범위는 훅 본체와 등록 명령이 스스로 좁힌다.
 //
 // 종류만 적으면 나머지는 공통 코드가 한다. Claude 훅은 hook-utils.mjs의 readPayload가, git 훅은 등록 명령이
-// 회사 레포를 거른다. 훅마다 회사 레포인지 묻는 코드를 넣지 않는다.
+// 레포를 거른다. 훅마다 회사 레포인지 묻는 코드를 넣지 않는다.
 // 빠뜨리거나 없는 훅을 적으면 AC 커밋이 막힌다(scripts/verify/verify-hook-scopes.mjs).
 //
 // 한 훅에 두 종류를 섞지 않는다. 이미 섞인 check-git-commit-policy.mjs는 사고 방지가 주라서 ALL이고, 안의 문체
@@ -60,6 +61,7 @@ export const HOOK_SCOPES = {
   "check-count-hardcoding.mjs": "PERSONAL",
   "check-coupling-patterns.mjs": "PERSONAL",
   "check-guide-post-pair.mjs": "PERSONAL",
+  "check-korean-subject.mjs": "MAIN",
   "check-md-size.mjs": "PERSONAL",
   "check-orphan-md.mjs": "PERSONAL",
   "check-skill-purpose.mjs": "PERSONAL",

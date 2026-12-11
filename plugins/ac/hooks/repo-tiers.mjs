@@ -52,6 +52,9 @@ export function originRepoName(cwd) {
 // 회사 레포들이 모인 폴더. 전역 git 훅의 등록 명령(AC scripts/environment/precommit-hooks.mjs)도 이 값을 쓴다.
 export const COMPANY_PATH = "/WebstormProjects/company/";
 
+// 사용자 개인 레포들이 모인 폴더. 전역 git 훅의 등록 명령이 이 값을 쓴다.
+export const MAIN_PATH = "/WebstormProjects/main/";
+
 // 회사 레포인가. 팀 문서·팀 커밋에 사용자 개인의 문체 검사를 걸지 않으려고 가른다. 등급과는 무관하다.
 // 원본 `.git`의 위치로 보므로 워크트리를 회사 폴더 밖에 만들어도 회사 레포다. 못 정하면 거짓이라 검사가 돈다.
 export function isCompanyRepo(cwd) {

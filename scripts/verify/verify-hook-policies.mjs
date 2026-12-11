@@ -14,6 +14,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
+import { HOOK_SCOPES } from '../../plugins/ac/hooks/hook-scopes.mjs';
 import { PRECOMMIT_HOOKS, precommitHookCommand } from '../environment/precommit-hooks.mjs';
 import { repoLocalEnvVars } from '../lib/git-env.mjs';
 
@@ -2382,7 +2383,8 @@ const companyGroup = async () => {
     const gitHooks = await runCases(gitCases, async ([hook, where, dir]) => {
       const config = ['-c', 'hook.probe.command=' + precommitHookCommand(hook, probe), '-c', 'hook.probe.event=pre-commit'];
       const { stderr } = await runGit([...config, 'hook', 'run', 'pre-commit'], dir);
-      const expected = where === 'company' || where === 'worktree' ? 'pass' : 'ran';
+      const skipped = HOOK_SCOPES[hook.file] === 'MAIN' ? where !== 'personal' : where === 'company' || where === 'worktree';
+      const expected = skipped ? 'pass' : 'ran';
       const decision = stderr.includes('PROBE-RAN') ? 'ran' : 'pass';
       return judge('전역 git 훅 ' + hook.alias + ' :: ' + where + ' → ' + expected, decision, expected, stderr);
     });
@@ -2452,6 +2454,25 @@ const recruitmentGuardGroup = async () => {
     const problems = kind === 'message' ? checkMessage(input) : checkStaged(input);
     const decision = problems.length > 0 ? 'deny' : 'pass';
     return judge(`recruitment-commit-guard.mjs :: ${kind} → ${expected} (${note})`, decision, expected, problems.join(' / '));
+  });
+};
+
+// 커밋 제목 한글 검사의 판정 함수.
+const KOREAN_SUBJECT_CASES = [
+  ['docs(tokenable): set buy and sell as the core flows', 'deny', '영어 제목'],
+  ['docs: rename\n\n본문만 한국어', 'deny', '본문의 한글은 보지 않는다'],
+  ['docs(tokenable): buy와 sell을 핵심 플로우로 정한다', 'pass', '한글이 섞인 제목'],
+  ['# 주석\n\nfix: typo', 'deny', '주석 줄의 한글은 보지 않는다'],
+  ["Merge branch 'a'", 'pass', 'git이 만드는 머지 제목'],
+  ['Revert "fix: typo"', 'pass', 'git이 만드는 리버트 제목'],
+  ['fixup! fix: typo', 'pass', 'git이 만드는 fixup 제목'],
+  ['merge: master', 'deny', '손으로 쓴 머지 제목은 본다'],
+];
+const koreanSubjectGroup = async () => {
+  const { findNonKoreanSubject } = await import('../hooks/check-korean-subject.mjs');
+  return runCases(KOREAN_SUBJECT_CASES, async ([message, expected, note]) => {
+    const subject = findNonKoreanSubject(message);
+    return judge(`check-korean-subject.mjs → ${expected} (${note})`, subject ? 'deny' : 'pass', expected, subject ?? '');
   });
 };
 
@@ -3147,6 +3168,7 @@ async function main() {
     companyGroup,
     prAttributionGroup,
     recruitmentGuardGroup,
+    koreanSubjectGroup,
     acMainCommitGroup,
     skillCreatorGroup,
     scorePackageGroup,
