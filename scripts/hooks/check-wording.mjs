@@ -254,6 +254,7 @@ const MAX_REPORTS = 20;
 
 // 커밋을 막아야 하면 1, 아니면 0.
 async function main() {
+  if (isCompanyRepo()) return 0;
   const { blockGuide, stagedAddedLines } = await import("./commit-block.mjs");
   const reports = new Map(ALL_CATEGORIES.map((category) => [category.kind, []]));
   const rows = loadBlockedRows().filter((row) => inScope(row, "PROMPT"));
@@ -352,21 +353,32 @@ export function isPromptDoc(file) {
   return CLAUDE_LIKE.test(posix.split("/").pop());
 }
 
-// 레포 이름. 워크트리에서도 원본 레포 이름이 나오도록 `--git-common-dir`을 쓴다.
-let cachedRepoName;
-function repoName() {
-  if (cachedRepoName !== undefined) return cachedRepoName;
+// 레포 루트. 워크트리에서도 원본 레포 경로가 나오도록 `--git-common-dir`을 쓴다.
+let cachedRepoRoot;
+function repoRoot() {
+  if (cachedRepoRoot !== undefined) return cachedRepoRoot;
   try {
     // 레포 밖이면 git이 stderr에 fatal을 찍는다 — `--report`가 레포 밖 파일을 받을 수 있어 숨긴다.
     const commonDir = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
-    cachedRepoName = commonDir.replace(/\\/g, "/").replace(/\/\.git\/?$/, "").split("/").pop();
+    cachedRepoRoot = commonDir.replace(/\\/g, "/").replace(/\/\.git\/?$/, "");
   } catch {
-    cachedRepoName = "";
+    cachedRepoRoot = "";
   }
-  return cachedRepoName;
+  return cachedRepoRoot;
+}
+
+function repoName() {
+  return repoRoot().split("/").pop();
+}
+
+// 회사 레포는 팀이 함께 작성하는 문서라 사용자의 문체 규칙을 걸지 않는다. 걸면 원래 있던 줄까지
+// 고치라고 해서, 수정 하나짜리 PR에 팀 문서 문체 수정이 쏟아진다.
+const COMPANY_DIR = /\/WebstormProjects\/company\//i;
+function isCompanyRepo() {
+  return COMPANY_DIR.test(`${repoRoot()}/`);
 }
 
 // 코드블록·인라인코드는 걷어낸 뒤 본다 — 규칙 문서가 낱말 자체를 호명하는 자리다.
