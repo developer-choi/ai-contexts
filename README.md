@@ -82,4 +82,4 @@ AI가 작성하는 코드의 양이 늘수록, 사람이 리뷰해야 할 양도
 
 - [pre-exit](plugins/ac/skills/pre-exit/README.md): 세션이 끝날 때 회고하고 교훈을 백로그 항목으로 남김
 - [backlog](plugins/ac/skills/backlog/README.md): 떠오른 메모를 영역·프로젝트별로 갈라, 나중에 바로 작업을 시작할 수 있게 남김
-- [commit-recap](plugins/ac/skills/commit-recap/SKILL.md): 여러 레포의 커밋을 기간별로 모아 한 일과 새로 생긴 도구를 리포트로 요약
+- [commit-recap](plugins/ac/skills/commit-recap/SKILL.md): 여러 레포의 커밋을 기간별로 모아 한 일과 새로 생기거나 바뀐 도구를 리포트로 요약
